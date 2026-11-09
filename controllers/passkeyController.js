@@ -452,15 +452,14 @@ export const verifyAuthentication = async (req, res, next) => {
     // Update credential counter and last used timestamp
     passkey.counter = verification.authenticationInfo.newCounter;
     passkey.lastUsedAt = new Date();
-    await passkey.save();
 
     // Generate tokens matching existing password login
     const accessToken = generateAccessToken(user);
     const refreshToken = generateRefreshToken(user);
 
-    // Persist refresh token in DB
+    // Persist refresh token in DB concurrently
     const decodedRefresh = jwt.decode(refreshToken);
-    await RefreshToken.create({
+    const refreshTokenPromise = RefreshToken.create({
       userId: user._id,
       token: refreshToken,
       expiresAt: new Date(decodedRefresh.exp * 1000),
@@ -468,14 +467,19 @@ export const verifyAuthentication = async (req, res, next) => {
 
     const publicProfile = publicStaff(user);
 
-    await recordAudit({
+    const auditPromise = recordAudit({
       req,
       actor: user,
       action: 'LOGIN',
       module: 'Authentication',
       targetId: user._id,
       description: `Successful passkey login (${passkey.deviceName})`,
+    }).catch((auditErr) => {
+      console.warn('Passkey audit log recording warning:', auditErr?.message || auditErr);
     });
+
+    // Execute independent database operations in parallel to minimize response latency
+    await Promise.all([passkey.save(), refreshTokenPromise, auditPromise]);
 
     return res.status(200).json({
       success: true,
