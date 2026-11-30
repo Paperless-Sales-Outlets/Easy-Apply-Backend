@@ -11,7 +11,7 @@ There is no scheduler. Nothing is created, restored or deleted unless an allowed
 | Step | What happens |
 |---|---|
 | 1. Dump | `pg_dump` (custom format, compressed) of the `public` schema, without publications, subscriptions or security labels (platform-owned on Supabase). The backup-history and audit tables (`backups`, `backup_audit_logs`, `audit_logs`) are excluded so a restore can never roll back the backup history or its audit trail. |
-| 2. Files (optional) | "Database + uploaded files" also archives the uploads folder (`BACKUP_UPLOADS_PATH`, default `./uploads`). Customer documents in the storage bucket are included only if you turn on [`BACKUP_INCLUDE_SUPABASE_STORAGE`](#customer-documents-in-the-storage-bucket-optional). |
+| 2. Files | The uploads folder (`BACKUP_UPLOADS_PATH`, default `./uploads`) and the [customer documents in the storage bucket](#customer-documents-in-the-storage-bucket) are included in every backup. |
 | 3. Encrypt | Everything is bundled and encrypted with AES-256-GCM using `BACKUP_ENCRYPTION_KEY`. File extension: `.sltbak`. |
 | 4. Checksum | SHA-256 of the stored file is recorded, then the stored copy is re-read and compared. |
 | 5. Store | Written through a storage adapter: local folder or S3-compatible bucket. |
@@ -86,8 +86,8 @@ Each backup records the backend it was stored in. After switching, older backups
 ## Creating a backup
 
 1. Sign in as a user whose role is allowed (an Admin by default) and open **Backups**.
-2. Click **Create backup**, choose *Full database* or *Database + uploaded files*.
-3. Confirm. The row appears as **In progress** with its current stage, then **Success** or **Failed**. You can keep using the portal.
+2. Click **Create backup**. There is one kind of backup: the database, the uploads folder and the customer documents.
+3. Confirm with **Start backup**. The row appears as **In progress** with its current stage, then **Success** or **Failed**. You can keep using the portal.
 
 Limits and warnings:
 - **30 backups maximum** (`BACKUP_MAX_COUNT`). At the limit the dialog tells you to delete old backups first; nothing is ever deleted automatically. Failed attempts do not count.
@@ -180,12 +180,12 @@ Backups must talk to PostgreSQL directly:
 7. Whether `public` contains anything that is not part of this application and should not be replaced by a restore.
 8. A first real **Test restore** passes before any real restore is ever attempted.
 
-## Customer documents in the storage bucket (optional)
+## Customer documents in the storage bucket
 
-Customer documents (NIC photos, signatures) live in the Supabase Storage bucket, not in the database or the `uploads/` folder. **By default they are not part of a backup.** To include them in "Database + uploaded files" backups:
+Customer documents (NIC photos, signatures) live in the Supabase Storage bucket, not in the database or the `uploads/` folder. **Every backup includes them** once the `STORAGE_*` credentials are set. Settings:
 
 ```
-BACKUP_INCLUDE_SUPABASE_STORAGE=true       # must be exactly "true"
+BACKUP_INCLUDE_SUPABASE_STORAGE=false      # only to leave the documents out; remove this line to include them
 BACKUP_SUPABASE_BUCKETS=kyc-documents      # optional; defaults to STORAGE_BUCKET
 ```
 
@@ -193,7 +193,8 @@ It reads the bucket with the portal's existing `STORAGE_*` credentials (read acc
 
 - Objects are copied byte for byte (they are already encrypted by the portal with `DOCUMENT_ENCRYPTION_KEY`) into the backup, which is then encrypted again as a whole. **Keep `DOCUMENT_ENCRYPTION_KEY` safe too**: without it the restored documents cannot be opened.
 - The backup then also contains customer documents, so it becomes larger and slower; the Backups table and Details show what each backup contains.
-- A "Database" backup never includes the bucket, even when the flag is on.
+- Older "Database" backups, made before there was a single backup type, do not contain the bucket.
+- If the bucket cannot be read, the backup fails; it is never saved as a partial copy.
 - **Restore uploads the backed-up files back, overwriting files with the same name, and never deletes anything else.** Files customers uploaded after the backup stay in the bucket. The restore dialog has a separate, unticked option *"Also permanently delete bucket files that are not in this backup"* that deletes them; use it only when you really want the bucket to match the backup. It is recorded in the activity log.
 - If the database restore succeeds but the bucket step fails, the message says the database was restored but a later step failed; run the restore again to finish.
 
@@ -217,7 +218,7 @@ Every action is recorded in the shared `audit_logs` table: created, verified, do
 | `GET /access` | `{ allowed: true | false }` for the signed-in user (any signed-in user may ask) |
 | `GET /summary`, `GET /settings` | Dashboard figures; storage and server readiness |
 | `GET /` | List (page, limit, status, type, search, from, to) |
-| `POST /` | Start a backup `{ type: "database" or "database_files" }` (202) |
+| `POST /` | Start a backup no body (202) |
 | `GET /:id` | Details and recent activity |
 | `POST /:id/verify`, `POST /:id/test-restore` | Start a check (202) |
 | `POST /:id/restore` | `{ confirmation: "RESTORE", password, deleteExtraDocuments?: true }` (202). The last field must be the boolean `true` and is only valid for backups that include the document bucket. |

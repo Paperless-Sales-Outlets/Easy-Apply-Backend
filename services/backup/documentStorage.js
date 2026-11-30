@@ -12,11 +12,12 @@ import { pipeline } from 'node:stream/promises';
 import { BackupError, redact } from './errors.js';
 
 // -----------------------------------------------------------------------------
-// OPTIONAL: include the customer-document storage bucket(s) (Supabase Storage
-// through its S3-compatible API) in a "Database + uploaded files" backup.
+// The customer-document storage bucket(s) (Supabase Storage through its
+// S3-compatible API) are part of every complete backup.
 //
-// OFF BY DEFAULT. Turn on with BACKUP_INCLUDE_SUPABASE_STORAGE=true and, if the
-// bucket differs from STORAGE_BUCKET, BACKUP_SUPABASE_BUCKETS=bucket1,bucket2.
+// ON whenever the STORAGE_* credentials are set; BACKUP_INCLUDE_SUPABASE_STORAGE=false
+// turns it off, =true insists on it (backups are refused without credentials).
+// Use BACKUP_SUPABASE_BUCKETS=bucket1,bucket2 if the bucket differs from STORAGE_BUCKET.
 // It reads the bucket with the same STORAGE_* credentials the portal uses.
 //
 // Objects are copied byte for byte (they are already envelope-encrypted by the
@@ -29,7 +30,7 @@ import { BackupError, redact } from './errors.js';
 const CONCURRENCY = 4;
 
 export const documentBackupSettings = (env = process.env) => {
-  const enabled = String(env.BACKUP_INCLUDE_SUPABASE_STORAGE || '').trim().toLowerCase() === 'true';
+  const flag = String(env.BACKUP_INCLUDE_SUPABASE_STORAGE || '').trim().toLowerCase();
   const listed = String(env.BACKUP_SUPABASE_BUCKETS || '')
     .split(',')
     .map((name) => name.trim())
@@ -38,6 +39,7 @@ export const documentBackupSettings = (env = process.env) => {
   const configured = Boolean(
     (env.STORAGE_ACCESS_KEY || env.AWS_ACCESS_KEY_ID) && (env.STORAGE_SECRET_KEY || env.AWS_SECRET_ACCESS_KEY)
   );
+  const enabled = flag === 'true' || (flag === '' && configured);
   return { enabled, buckets, configured };
 };
 

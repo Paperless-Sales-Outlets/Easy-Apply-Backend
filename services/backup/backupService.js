@@ -29,7 +29,7 @@ import * as repo from './backupRepository.js';
 
 export const PRE_RESTORE_NOTE = 'Auto pre-restore backup';
 
-// Client for the customer-document bucket (only used when BACKUP_INCLUDE_SUPABASE_STORAGE=true).
+// Client for the customer-document bucket.
 let documentClientOverride = null;
 export const setDocumentClientForTests = (client) => {
   documentClientOverride = client;
@@ -142,7 +142,7 @@ function assertUsable(row) {
  * Validates the request, takes the lock, records an "in progress" row and starts
  * the job in the background. Returns the new row immediately.
  */
-export async function startBackup({ type, actor }) {
+export async function startBackup({ type = 'database_files', actor }) {
   if (!BACKUP_TYPES.includes(type)) {
     throw new BackupError('Choose a backup type: "Full database" or "Database + uploaded files".', 400, 'INVALID_TYPE');
   }
@@ -570,7 +570,7 @@ export async function executeTestRestore(row, actor, running = { startedAt: new 
 /**
  * Starts a restore. The caller (controller) has already checked the typed
  * "RESTORE" confirmation and the password. Returns immediately; the job:
- *   1. takes an automatic "Auto pre-restore backup" of the current database,
+ *   1. takes an automatic, complete "Auto pre-restore backup" of what is live,
  *   2. unpacks and verifies the chosen backup,
  *   3. replaces the data in one transaction while the API is in maintenance mode.
  */
@@ -593,8 +593,8 @@ export async function startRestore({ id, actor, deleteExtraDocuments = false }) 
     if ((await repo.countStoredBackups()) >= maxBackups) throw limitError(maxBackups, true);
 
     const preRow = await repo.insertBackup({
-      fileName: makeFileName('database'),
-      type: 'database',
+      fileName: makeFileName('database_files'),
+      type: 'database_files', // a restore replaces files too, so the safety copy must hold them
       purpose: 'pre_restore',
       note: PRE_RESTORE_NOTE,
       actor,
@@ -831,6 +831,7 @@ export async function getSummary() {
     maxBackups,
     limitReached: stored >= maxBackups,
     totalBytes,
+    includesDocuments: documentBackupSettings().enabled,
     activeJob: getActiveJob(),
     maintenance: getMaintenance(),
   };

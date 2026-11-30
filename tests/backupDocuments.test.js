@@ -77,6 +77,9 @@ describe('settings', () => {
       assert.equal(documentBackupSettings({ BACKUP_INCLUDE_SUPABASE_STORAGE: value }).enabled, false, value);
     }
     assert.equal(documentBackupSettings({ BACKUP_INCLUDE_SUPABASE_STORAGE: 'true' }).enabled, true);
+    const keys = { STORAGE_ACCESS_KEY: 'k', STORAGE_SECRET_KEY: 's' };
+    assert.equal(documentBackupSettings(keys).enabled, true, 'on by default once storage is set up');
+    assert.equal(documentBackupSettings({ ...keys, BACKUP_INCLUDE_SUPABASE_STORAGE: 'false' }).enabled, false);
     assert.equal(documentBackupSettings({ BACKUP_INCLUDE_SUPABASE_STORAGE: ' TRUE ' }).enabled, true);
   });
 

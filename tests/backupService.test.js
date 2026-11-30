@@ -270,6 +270,12 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.ok(!fs.existsSync(path.join(out, 'uploads.tgz')));
     });
 
+    test('a backup is complete unless a type is asked for', async () => {
+      const row = await settled((await service.startBackup({ actor })).id);
+      assert.equal(row.backup_type, 'database_files');
+      assert.equal(row.status, 'success');
+    });
+
     test('requires a valid type', async () => {
       await assert.rejects(service.startBackup({ type: 'everything', note: 'x'.repeat(10), actor }), (e) => e.code === 'INVALID_TYPE');
       assert.equal((await pool.query('SELECT COUNT(*)::int n FROM backups')).rows[0].n, 0);

@@ -81,7 +81,6 @@ export const createBackup = wrap(async (req, res) => {
   const actor = actorOf(req);
   try {
     const backup = await backups.startBackup({
-      type: req.body?.type,
       actor,
     });
     res.status(202).json({ success: true, message: 'Backup started.', backup });
