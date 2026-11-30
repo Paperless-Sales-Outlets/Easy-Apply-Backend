@@ -142,16 +142,9 @@ function assertUsable(row) {
  * Validates the request, takes the lock, records an "in progress" row and starts
  * the job in the background. Returns the new row immediately.
  */
-export async function startBackup({ type, note, actor }) {
+export async function startBackup({ type, actor }) {
   if (!BACKUP_TYPES.includes(type)) {
     throw new BackupError('Choose a backup type: "Full database" or "Database + uploaded files".', 400, 'INVALID_TYPE');
-  }
-  const cleanNote = String(note ?? '').trim();
-  if (cleanNote.length < 3) {
-    throw new BackupError('A note or reason is required (at least 3 characters).', 400, 'NOTE_REQUIRED');
-  }
-  if (cleanNote.length > 500) {
-    throw new BackupError('The note is too long (500 characters maximum).', 400, 'NOTE_TOO_LONG');
   }
   await assertBackupReady();
   const documents = documentBackupSettings();
@@ -166,7 +159,7 @@ export async function startBackup({ type, note, actor }) {
       fileName: makeFileName(type),
       type,
       purpose: 'manual',
-      note: cleanNote,
+      note: '', // manual backups carry no note; the column is NOT NULL
       actor,
       storageBackend: getStorageAdapter().name,
     });

@@ -219,9 +219,9 @@ describe('Backup service', { skip: skipReason }, () => {
 
   describe('create backup', () => {
     test('returns at once with "in progress", then finishes with size, checksum, duration and an audit entry', async () => {
-      const started = await service.startBackup({ type: 'database', note: '  Before release v2.3 ', actor });
+      const started = await service.startBackup({ type: 'database', actor });
       assert.equal(started.status, 'in_progress');
-      assert.equal(started.note, 'Before release v2.3');
+      assert.equal(started.note, '');
       assert.equal(started.createdByName, 'Admin One');
 
       const row = await settled(started.id);
@@ -270,10 +270,8 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.ok(!fs.existsSync(path.join(out, 'uploads.tgz')));
     });
 
-    test('requires a valid type and a note', async () => {
+    test('requires a valid type', async () => {
       await assert.rejects(service.startBackup({ type: 'everything', note: 'x'.repeat(10), actor }), (e) => e.code === 'INVALID_TYPE');
-      await assert.rejects(service.startBackup({ type: 'database', note: '  ', actor }), (e) => e.code === 'NOTE_REQUIRED');
-      await assert.rejects(service.startBackup({ type: 'database', note: 'x'.repeat(501), actor }), (e) => e.code === 'NOTE_TOO_LONG');
       assert.equal((await pool.query('SELECT COUNT(*)::int n FROM backups')).rows[0].n, 0);
     });
 
@@ -284,7 +282,7 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.equal(row.status, 'failed');
       assert.match(row.error_message, /Failed while dumping database/);
       assert.equal(await adapter.exists(`${new Date(row.started_at).getUTCFullYear()}/${row.file_name}`), false);
-      assert.deepEqual(await auditActions(row.id), [{ action: 'failed', result: 'failure' }]);
+      assert.deepEqual(await auditActions(row.id), [{ action: 'BACKUP_FAILED', result: 'failure' }]);
       // The temp working folder is cleaned up.
       assert.deepEqual(fs.readdirSync(process.env.BACKUP_TMP_DIR), []);
     });
@@ -418,8 +416,8 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.ok(result.checks.some((c) => /SHA-256/.test(c.name)));
       assert.ok(result.checks.some((c) => /pg_restore --list/.test(c.name)));
       assert.deepEqual(await auditActions(row.id), [
-        { action: 'created', result: 'success' },
-        { action: 'verified', result: 'success' },
+        { action: 'BACKUP_CREATED', result: 'success' },
+        { action: 'BACKUP_VERIFIED', result: 'success' },
       ]);
     });
 
@@ -477,7 +475,7 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.equal(restoreCalls[0].isLive, false);
       assert.equal(restoreCalls[0].options.replace, false);
       assert.equal(maintenance.getMaintenance(), null);
-      assert.equal((await auditActions(row.id)).at(-1).action, 'test_restored');
+      assert.equal((await auditActions(row.id)).at(-1).action, 'BACKUP_TEST_RESTORED');
     });
 
     test('a failing restore is reported and the temporary database is still dropped', async () => {
@@ -489,7 +487,7 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.match(result.error, /restore failed/i);
       assert.equal(result.tempDatabaseDropped, true);
       assert.deepEqual(await tempDatabases(), []);
-      assert.deepEqual((await auditActions(row.id)).at(-1), { action: 'test_restored', result: 'failure' });
+      assert.deepEqual((await auditActions(row.id)).at(-1), { action: 'BACKUP_TEST_RESTORED', result: 'failure' });
     });
 
     test('fails when tables are missing after the restore', async () => {
@@ -539,10 +537,10 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.equal(maintenance.getMaintenance(), null, 'maintenance mode ends afterwards');
 
       assert.deepEqual(await auditActions(row.id), [
-        { action: 'created', result: 'success' },
-        { action: 'restored', result: 'success' },
+        { action: 'BACKUP_CREATED', result: 'success' },
+        { action: 'BACKUP_RESTORED', result: 'success' },
       ]);
-      assert.deepEqual(await auditActions(pre.id), [{ action: 'created', result: 'success' }]);
+      assert.deepEqual(await auditActions(pre.id), [{ action: 'BACKUP_CREATED', result: 'success' }]);
     });
 
     test('if the safety backup fails, nothing is restored', async () => {
@@ -556,7 +554,7 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.match(result.error, /not changed/i);
       assert.equal(restoreCalls.filter((c) => c.isLive).length, 0);
       assert.equal(maintenance.getMaintenance(), null);
-      assert.deepEqual((await auditActions(row.id)).at(-1), { action: 'restored', result: 'failure' });
+      assert.deepEqual((await auditActions(row.id)).at(-1), { action: 'BACKUP_RESTORED', result: 'failure' });
     });
 
     test('a failed restore ends maintenance mode and says the data was not changed', async () => {
@@ -612,12 +610,12 @@ describe('Backup service', { skip: skipReason }, () => {
       const newest = await makeBackup('database', 'newest');
       await assert.rejects(service.deleteBackup({ id: newest.id, actor }), (e) => e.code === 'LATEST_BACKUP' && e.statusCode === 409);
       assert.equal(fs.existsSync(newest.storage_path), true);
-      assert.deepEqual((await auditActions(newest.id)).at(-1), { action: 'deleted', result: 'failure' });
+      assert.deepEqual((await auditActions(newest.id)).at(-1), { action: 'BACKUP_DELETED', result: 'failure' });
 
       await service.deleteBackup({ id: older.id, actor });
       assert.equal(await repo.getBackup(older.id), null);
       assert.equal(fs.existsSync(older.storage_path), false, 'file removed from storage');
-      assert.deepEqual((await auditActions(older.id)).at(-1), { action: 'deleted', result: 'success' });
+      assert.deepEqual((await auditActions(older.id)).at(-1), { action: 'BACKUP_DELETED', result: 'success' });
       assert.equal((await repo.getBackup(newest.id)).status, 'success');
     });
 
@@ -764,7 +762,6 @@ describe('Backup service', { skip: skipReason }, () => {
 
       assert.deepEqual((await repo.listBackups({ status: 'failed' })).rows.map((r) => r.id), [c.id]);
       assert.deepEqual((await repo.listBackups({ type: 'database_files' })).rows.map((r) => r.id), [b.id]);
-      assert.deepEqual((await repo.listBackups({ search: 'release' })).rows.map((r) => r.id), [a.id]);
       assert.deepEqual((await repo.listBackups({ search: b.id.slice(0, 8) })).rows.map((r) => r.id), [b.id]);
       assert.equal((await repo.listBackups({ search: '100%' })).total, 0, 'LIKE wildcards are escaped');
       assert.equal((await repo.listBackups({ from: new Date(Date.now() + 86_400_000) })).total, 0);

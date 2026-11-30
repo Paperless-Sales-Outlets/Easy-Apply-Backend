@@ -86,7 +86,7 @@ Each backup records the backend it was stored in. After switching, older backups
 ## Creating a backup
 
 1. Sign in as a user whose role is allowed (an Admin by default) and open **Backups**.
-2. Click **Create backup**, choose *Full database* or *Database + uploaded files*, and enter a required note (for example "Before release v2.3").
+2. Click **Create backup**, choose *Full database* or *Database + uploaded files*.
 3. Confirm. The row appears as **In progress** with its current stage, then **Success** or **Failed**. You can keep using the portal.
 
 Limits and warnings:
@@ -217,7 +217,7 @@ Every action is recorded in the shared `audit_logs` table: created, verified, do
 | `GET /access` | `{ allowed: true | false }` for the signed-in user (any signed-in user may ask) |
 | `GET /summary`, `GET /settings` | Dashboard figures; storage and server readiness |
 | `GET /` | List (page, limit, status, type, search, from, to) |
-| `POST /` | Start a backup `{ type: "database" or "database_files", note }` (202) |
+| `POST /` | Start a backup `{ type: "database" or "database_files" }` (202) |
 | `GET /:id` | Details and recent activity |
 | `POST /:id/verify`, `POST /:id/test-restore` | Start a check (202) |
 | `POST /:id/restore` | `{ confirmation: "RESTORE", password, deleteExtraDocuments?: true }` (202). The last field must be the boolean `true` and is only valid for backups that include the document bucket. |
