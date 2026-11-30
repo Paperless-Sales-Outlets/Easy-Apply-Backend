@@ -13,6 +13,7 @@ Replace `<APP>` with the backend folder (`~/paperless_project/Easy-Apply-Backend
 ## 1. Install the PostgreSQL client tools (version check)
 
 Install `postgresql-client-<N>` where `<N>` is **equal to or newer than** the database's major version, plus `tar`.
+The automated deployment workflow installs PostgreSQL 17 client tools on the server; for a database newer than 17, update that workflow's package to the matching client major version.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y postgresql-client-17 tar
