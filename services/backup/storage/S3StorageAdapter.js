@@ -184,6 +184,16 @@ export class S3StorageAdapter extends StorageAdapter {
     }
   }
 
+  async size(key) {
+    try {
+      const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.objectKey(key) }));
+      return Number(head.ContentLength);
+    } catch (error) {
+      if (error?.name === 'NotFound' || error?.$metadata?.httpStatusCode === 404) return null;
+      throw error;
+    }
+  }
+
   async delete(key) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.objectKey(key) }));
   }

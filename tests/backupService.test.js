@@ -750,6 +750,26 @@ describe('Backup service', { skip: skipReason }, () => {
       assert.ok(!text.includes(config.getDbConnection().password) || config.getDbConnection().password === '');
     });
 
+    test('sizes come from the stored files, and a changed or missing file is flagged', async () => {
+      const a = await makeBackup();
+      const b = await makeBackup();
+      const shown = async () => service.presentWithSizes((await repo.listBackups({})).rows);
+
+      let list = await shown();
+      assert.deepEqual(list.map((r) => r.sizeIssue), [null, null]);
+      assert.equal((await service.getSummary()).totalBytes, fs.statSync(a.storage_path).size + fs.statSync(b.storage_path).size);
+
+      fs.appendFileSync(a.storage_path, Buffer.alloc(1000));
+      fs.rmSync(b.storage_path);
+      list = await shown();
+      const byId = Object.fromEntries(list.map((r) => [r.id, r]));
+      assert.equal(byId[a.id].sizeIssue, 'changed');
+      assert.equal(byId[a.id].sizeBytes, Number(a.size_bytes) + 1000);
+      assert.equal(byId[b.id].sizeIssue, 'missing');
+      assert.equal(byId[b.id].sizeBytes, null);
+      assert.equal((await service.getSummary()).totalBytes, Number(a.size_bytes) + 1000);
+    });
+
     test('lists newest first with filters and search', async () => {
       const a = await makeBackup('database', 'Before release v2.3');
       const b = await makeBackup('database_files', 'Monthly check');

@@ -40,6 +40,11 @@ export class StorageAdapter {
     throw new Error('not implemented');
   }
 
+  /** Size in bytes of the stored object, or null when it is not there. Throws if storage cannot be read. */
+  async size(_key) {
+    throw new Error('not implemented');
+  }
+
   /** Deletes the object. Must not throw when it is already gone. */
   async delete(_key) {
     throw new Error('not implemented');

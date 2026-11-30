@@ -68,7 +68,7 @@ export const listBackups = wrap(async (req, res) => {
     type: oneOf(req.query.type, ['database', 'database_files']),
     search: req.query.search ? String(req.query.search).trim().slice(0, 100) : undefined,
   });
-  res.json({ success: true, backups: rows.map(repo.presentBackup), pagination: pagination(page, limit, total) });
+  res.json({ success: true, backups: await backups.presentWithSizes(rows), pagination: pagination(page, limit, total) });
 });
 
 export const getBackup = wrap(async (req, res) => {

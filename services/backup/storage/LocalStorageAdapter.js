@@ -71,6 +71,15 @@ export class LocalStorageAdapter extends StorageAdapter {
     }
   }
 
+  async size(key) {
+    try {
+      return (await fs.promises.stat(this.resolve(key))).size;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   async delete(key) {
     await fs.promises.rm(this.resolve(key), { force: true });
   }

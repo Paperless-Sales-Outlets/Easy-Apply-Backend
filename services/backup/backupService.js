@@ -786,9 +786,35 @@ export async function openDownload(id) {
 
 // ---- dashboard data -----------------------------------------------------------
 
+/**
+ * The size the backup file really has in storage now. The size saved when it was made can go stale if
+ * the file is later damaged, replaced or removed, so `sizeIssue` says when the two no longer agree.
+ */
+async function storedSize(row) {
+  const recorded = row.size_bytes == null ? null : Number(row.size_bytes);
+  if (row.status !== 'success') return { sizeBytes: recorded, sizeIssue: null };
+  try {
+    const actual = await adapterForRow(row).size(storageKeyFor(row));
+    if (actual == null) return { sizeBytes: null, sizeIssue: 'missing' };
+    return { sizeBytes: actual, sizeIssue: actual === recorded ? null : 'changed' };
+  } catch (error) {
+    console.error(`[backup] ${row.id} size could not be read: ${redact(error?.message)}`);
+    return { sizeBytes: recorded, sizeIssue: null };
+  }
+}
+
+/** Backup rows as the dashboard shows them, with the real file sizes. */
+export const presentWithSizes = (rows) =>
+  Promise.all(rows.map(async (row) => ({ ...repo.presentBackup(row), ...(await storedSize(row)) })));
+
+async function totalStoredBytes() {
+  const sizes = await Promise.all((await repo.successfulBackups()).map(storedSize));
+  return sizes.reduce((sum, { sizeBytes }) => sum + (sizeBytes || 0), 0);
+}
+
 export async function getSummary() {
   const { warningDays, maxBackups } = getConfig();
-  const [last, latest, totals] = await Promise.all([repo.latestSuccessful(), repo.latestAny(), repo.totals()]);
+  const [last, latest, totalBytes] = await Promise.all([repo.latestSuccessful(), repo.latestAny(), totalStoredBytes()]);
   const stored = await repo.countStoredBackups();
   const ageMs = last?.finished_at ? Date.now() - new Date(last.finished_at).getTime() : null;
   const daysSince = ageMs == null ? null : Math.floor(ageMs / 86_400_000);
@@ -804,7 +830,7 @@ export async function getSummary() {
     count: stored,
     maxBackups,
     limitReached: stored >= maxBackups,
-    totalBytes: totals.bytes,
+    totalBytes,
     activeJob: getActiveJob(),
     maintenance: getMaintenance(),
   };

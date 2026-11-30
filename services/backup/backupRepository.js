@@ -96,12 +96,9 @@ export async function latestAny() {
   return rows[0] || null;
 }
 
-export async function totals() {
-  const { rows } = await query(
-    `SELECT COUNT(*)::int AS count, COALESCE(SUM(size_bytes), 0)::bigint AS bytes
-       FROM backups WHERE status = 'success'`
-  );
-  return { count: rows[0].count, bytes: Number(rows[0].bytes) };
+export async function successfulBackups() {
+  const { rows } = await query(`SELECT * FROM backups WHERE status = 'success'`);
+  return rows;
 }
 
 /**
