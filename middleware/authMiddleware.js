@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import Customer from '../models/Customer.js';
 import User from '../models/User.js';
+import { canUseBackups } from '../services/backup/access.js';
 
 // Resolve a token's account id to a staff User or a Customer. `role` is the
 // role recorded in the token (if any) and only decides which collection is
@@ -61,6 +62,21 @@ export const protect = async (req, res, next) => {
 
   res.status(401);
   return next(new Error('Not authorized, no token provided'));
+};
+
+// Backup Dashboard guard: only the roles listed in BACKUP_ALLOWED_ROLES (default: Admin). It is
+// enforced here on the server for every backup endpoint, whatever the frontend shows.
+export const requireBackupAccess = (req, res, next) => {
+  const account = req.user;
+  if (!account) {
+    res.status(401);
+    return next(new Error('Authentication required'));
+  }
+  if (!canUseBackups(account)) {
+    res.status(403);
+    return next(new Error('You do not have access to the Backup Dashboard.'));
+  }
+  next();
 };
 
 // Allow Admins, and anyone assigned at least one of these privileges in User Management.
