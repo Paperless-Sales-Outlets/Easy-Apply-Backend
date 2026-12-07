@@ -9,6 +9,10 @@ import { sendApplicationSubmittedEmail } from '../services/emailService.js';
 import { checkOSSFeasibility } from '../services/ossService.js';
 import { recordAudit } from '../services/auditService.js';
 import { recordConsentAcceptances, registerCustomer } from '../services/consentHubService.js';
+import {
+  generateAndStoreCustomerApplication,
+  getCustomerApplicationPdf,
+} from '../services/applicationDocumentService.js';
 
 
 // @desc    Submit a new service application
@@ -30,10 +34,11 @@ const uploadBase64Doc = async (dataUrl, fieldName, phone) => {
       folder: 'documents',
       encrypt: true,
     });
-    return res.url || res.key;
+    return res.url || res.key || `storage://documents/app-${fieldName}-${phone}${ext}`;
   } catch (err) {
     console.warn(`Upload of ${fieldName} notice:`, err.message);
-    return dataUrl;
+    // Safe fallback: never save multi-megabyte Base64 strings to PostgreSQL
+    return `storage://pending/app-${fieldName}-${phone}.jpg`;
   }
 };
 
@@ -115,6 +120,24 @@ export const createApplication = async (req, res, next) => {
     }
     if (!formData.signature) {
       formData.signature = 'DIGITALLY_VERIFIED_OTP';
+    }
+
+    // Sanitize and upload any inline Base64 documents to prevent PostgreSQL database bloat
+    const docKeys = [
+      'nicFront',
+      'nicBack',
+      'facePhoto',
+      'passportDoc',
+      'brcDoc',
+      'vatDoc',
+      'taxExemptionDoc',
+      'signature',
+    ];
+
+    for (const key of docKeys) {
+      if (formData[key] && typeof formData[key] === 'string' && formData[key].startsWith('data:image/')) {
+        formData[key] = await uploadBase64Doc(formData[key], key, verifiedPhone);
+      }
     }
 
     // Merge document references
@@ -263,9 +286,11 @@ export const createApplication = async (req, res, next) => {
         ? {
             orderId: formData.paymentReference,
             amount:
-              formData.product?.installationFee ??
-              formData.product?.monthlyPrice ??
-              2500,
+              formData.paidAmount !== undefined
+                ? Number(formData.paidAmount)
+                : (formData.product?.installationFee !== undefined
+                  ? Number(formData.product.installationFee)
+                  : 0),
             currency: 'LKR',
           }
         : undefined,
@@ -380,6 +405,20 @@ export const createApplication = async (req, res, next) => {
       }
     })();
 
+    // ─────────────────────────────────────────────────────────
+    // Automatically generate and store official customer application PDF
+    // incorporating Customer Digital Signature and Sales Officer Signature
+    // ─────────────────────────────────────────────────────────
+    let signedDocMeta = null;
+    try {
+      signedDocMeta = await generateAndStoreCustomerApplication(application, {
+        salesOfficerName: attribution?.officerName,
+        salesOfficerEmployeeNumber: attribution?.employeeNumber || application.salesOfficerEmployeeNumber,
+      });
+    } catch (docErr) {
+      console.warn('[applicationController] Notice on auto-generating application PDF:', docErr.message);
+    }
+
     res.status(201).json({
       success: true,
       message: 'Application submitted successfully',
@@ -391,6 +430,8 @@ export const createApplication = async (req, res, next) => {
         status: application.status,
         nic: application.nic,
         documents: application.formData?.documents,
+        customerApplicationPdf: signedDocMeta?.url || `/uploads/applications/Application_${application.referenceNumber}.pdf`,
+        certificateId: signedDocMeta?.certificateId,
         createdAt: application.createdAt,
       },
 
@@ -673,5 +714,31 @@ export const checkLoopAvailability = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+// @desc    Download or view official digitally signed customer application PDF
+// @route   GET /api/applications/by-ref/:ref/pdf or GET /api/applications/:id/pdf
+// @access  Public
+export const downloadCustomerApplicationPdf = async (req, res, next) => {
+  const target = req.params.ref || req.params.id;
+  if (!target) {
+    res.status(400);
+    return next(new Error('Application reference number or ID is required'));
+  }
+
+  try {
+    const { buffer, fileName } = await getCustomerApplicationPdf(target);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${fileName}"`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'private, max-age=60',
+    });
+    return res.status(200).send(buffer);
+  } catch (err) {
+    console.error('[applicationController] PDF download error:', err.message);
+    res.status(404);
+    return next(new Error('Application document not found or could not be generated'));
   }
 };

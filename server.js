@@ -19,8 +19,10 @@ import adminAnalyticsRoutes from './routes/admin/analyticsRoutes.js';
 import adminAppointmentRoutes from './routes/admin/appointmentRoutes.js';
 import adminUsersRoutes from './routes/admin/usersRoutes.js';
 import adminRolesRoutes from './routes/admin/rolesRoutes.js';
+import adminBranchesRoutes from './routes/admin/branchesRoutes.js';
 import adminPrivilegesRoutes from './routes/admin/privilegesRoutes.js';
 import adminAuditRoutes from './routes/admin/auditRoutes.js';
+import adminBackupRoutes from './routes/admin/backupRoutes.js';
 import adminDashboardStatsRoutes from './routes/admin/dashboardStatsRoutes.js';
 import adminSalesOfficerRoutes from './routes/admin/salesOfficerRoutes.js';
 import salesTrackingRoutes from './routes/salesTrackingRoutes.js';
@@ -44,16 +46,30 @@ import consentRoutes from './routes/consentRoutes.js';
 // SLT Banner routes
 import sltBannerRoutes from './routes/sltBannerRoutes.js';
 
+// Email Template Preview routes
+import emailPreviewRoutes from './routes/emailPreviewRoutes.js';
+
 // OCR routes (PaddleOCR ONNX deep-learning engine)
 import ocrRoutes from './routes/ocrRoutes.js';
 import { getEngineMode } from './services/ocr/nicScanService.js';
 import { getPaddleOcrInstance } from './services/ocr/paddleOcrService.js';
 
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { maintenanceGate } from './services/backup/maintenance.js';
+import { failInterruptedJobs } from './services/backup/backupRepository.js';
+import { warnIfMultiInstance } from './services/backup/instanceGuard.js';
 import { requestLogger, errorLogger } from './middleware/loggingMiddleware.js';
 
 // Connect Database
-connectDB();
+// The backup feature needs a single backend instance; say so loudly if that is not the case.
+warnIfMultiInstance();
+
+connectDB().then((connected) => {
+  // Backup jobs left running by a previous process can never finish: mark them failed.
+  if (connected) {
+    failInterruptedJobs().catch((err) => console.warn('Backup job recovery skipped:', err.message));
+  }
+});
 
 // Automated KYC review (set KYC_AUTO_REVIEW=off to disable)
 startKycAutoReviewScheduler();
@@ -65,6 +81,11 @@ startDraftExpiryScheduler();
 
 const app = express();
 
+// Behind nginx / a load balancer, set TRUST_PROXY (e.g. 1) so req.ip is the real client address in audit logs.
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
+}
+
 // Security Middleware
 app.use(
   helmet({
@@ -74,12 +95,33 @@ app.use(
   })
 );
 
+// Helper to extract protocol://host[:port] origin from any valid URL or string
+function normalizeOrigin(val) {
+  if (!val || typeof val !== 'string') return [];
+  const trimmed = val.trim();
+  if (!trimmed) return [];
+  const results = [trimmed, trimmed.replace(/\/+$/, '')];
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.origin && parsed.origin !== 'null') {
+      results.push(parsed.origin);
+    }
+  } catch {
+    // Not a standard URL
+  }
+  return results;
+}
+
 // Build an allowlist from FRONTEND_URL plus local dev origins.
-// FRONTEND_URL may contain multiple comma-separated values.
-const rawAllowedOrigins = (process.env.FRONTEND_URL || '')
-  .split(',')
-  .map((u) => u.trim())
-  .filter(Boolean);
+// FRONTEND_URL may contain multiple comma-separated values, paths (e.g. /Paperlessbackup/), or trailing slashes.
+const rawAllowedOrigins = [
+  ...new Set(
+    (process.env.FRONTEND_URL || '')
+      .split(',')
+      .flatMap((u) => normalizeOrigin(u))
+      .filter(Boolean)
+  ),
+];
 
 // Always permit localhost Vite dev servers in non-production
 if (process.env.NODE_ENV !== 'production') {
@@ -97,8 +139,13 @@ if (process.env.NODE_ENV !== 'production') {
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow non-browser requests and explicitly allowed origins
-      if (!origin || rawAllowedOrigins.includes(origin)) {
+      // Allow non-browser requests, exact matches, or normalized origin matches
+      if (!origin) return callback(null, true);
+      const normalizedIncoming = origin.replace(/\/+$/, '');
+      if (
+        rawAllowedOrigins.includes(origin) ||
+        rawAllowedOrigins.includes(normalizedIncoming)
+      ) {
         callback(null, true);
       } else {
         callback(
@@ -155,6 +202,9 @@ if (!fs.existsSync(uploadsPath)) {
 // NOTE: We deliberately do NOT serve /uploads as a public static directory.
 // Sensitive KYC documents must only be accessed by authenticated Admin/Staff
 // via GET /api/files/:id which enforces authorization before streaming.
+
+// While a backup restore replaces the database, answer other requests with 503.
+app.use(maintenanceGate);
 
 // Logging Middleware
 app.use(requestLogger);
@@ -231,6 +281,9 @@ app.use('/api/admin/users', adminUsersRoutes);
 // Admin Role Management
 app.use('/api/admin/roles', adminRolesRoutes);
 
+// Admin Branches (regions, provinces, RTOs, teleshops)
+app.use('/api/admin/branches', adminBranchesRoutes);
+
 // Admin Privilege Management
 app.use(
   '/api/admin/privileges',
@@ -239,6 +292,9 @@ app.use(
 
 // Admin Audit Logs
 app.use('/api/admin/audit-logs', adminAuditRoutes);
+
+// Backup Dashboard (admin only)
+app.use('/api/admin/backups', adminBackupRoutes);
 
 // Admin Dashboard / Forms summary figures (optional ?startDate=&endDate=)
 app.use('/api/admin/dashboard-stats', adminDashboardStatsRoutes);
@@ -294,6 +350,9 @@ app.use('/api/drafts', draftRoutes);
 
 // OCR Routes (Gemini primary, local PaddleOCR fallback)
 app.use('/api/ocr', ocrRoutes);
+
+// Email Template Previewer (Interactive Dev/Review Endpoint)
+app.use('/api/email-preview', emailPreviewRoutes);
 
 // =====================================
 // Error Handling
