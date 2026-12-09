@@ -4,6 +4,37 @@ import { publicCustomer, storeIdentityImage } from './authController.js';
 import { isDbConnected } from '../config/db.js';
 import Application from '../models/Application.js';
 
+/**
+ * Extract selected package name(s) from an Application's formData,
+ * supporting both single-package and multi-package (cart) selections.
+ */
+const extractPackageNames = (formData) => {
+  if (!formData || typeof formData !== 'object') return '';
+  const items =
+    Array.isArray(formData.selectedProducts) && formData.selectedProducts.length > 0
+      ? formData.selectedProducts
+      : Array.isArray(formData.cartItems) && formData.cartItems.length > 0
+        ? formData.cartItems
+        : null;
+
+  if (items) {
+    const names = items
+      .map((item) => (typeof item === 'string' ? item : item?.productName || item?.name || item?.title))
+      .filter(Boolean);
+    if (names.length > 0) return names.join(', ');
+  }
+
+  return (
+    formData.product?.productName ||
+    formData.product?.name ||
+    formData.packageName ||
+    formData.package ||
+    formData.otherBroadbandPackage ||
+    formData.broadbandPackage ||
+    ''
+  );
+};
+
 // @desc    Lookup customer details by telephone/mobile number from REAL database
 // @route   POST /api/customers/lookup
 // @route   GET /api/customers/lookup
@@ -99,10 +130,25 @@ export const lookupCustomer = async (req, res, next) => {
         });
 
         if (custRecord) {
+          const latestApp = await Application.findOne({
+            $or: [
+              { phone: phoneStr },
+              { phone: digitsOnly },
+              { phone: last9 },
+              { phone: `0${last9}` },
+              { 'formData.mobileNumber': phoneStr },
+              { 'formData.mobileNumber': digitsOnly },
+              { 'formData.mobileNumber': last9 },
+              { 'formData.mobileNumber': `0${last9}` },
+            ],
+          }).sort({ createdAt: -1 });
+          const appPackageName = extractPackageNames(latestApp?.formData);
+
           formattedAccounts = [
             {
               customerId: custRecord._id.toString(),
               accountNumber: `REG-${custRecord.phone}`,
+              hasActiveConnection: false,
               phoneNumber: custRecord.phone,
               telephone: custRecord.phone,
               fullName: custRecord.name,
@@ -123,7 +169,9 @@ export const lookupCustomer = async (req, res, next) => {
               postalCode: custRecord.postalCode || '',
               customerType: 'home',
               status: 'registered',
-              serviceType: 'New Connection',
+              serviceType: latestApp?.serviceType || 'New Connection',
+              package: appPackageName,
+              packageName: appPackageName,
               registeredDate: custRecord.createdAt,
             },
           ];
