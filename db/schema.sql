@@ -147,6 +147,8 @@ CREATE INDEX IF NOT EXISTS idx_applications_payment_status ON applications(payme
 CREATE INDEX IF NOT EXISTS idx_applications_nic ON applications(nic);
 CREATE INDEX IF NOT EXISTS idx_applications_phone ON applications(phone);
 CREATE INDEX IF NOT EXISTS idx_applications_completed_sale ON applications(completed_sale);
+CREATE INDEX IF NOT EXISTS idx_applications_created_at ON applications(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_applications_form_data_gin ON applications USING gin (form_data);
 
 -- -----------------------------------------------------------------------------
 -- 6. New Connection Drafts
@@ -381,6 +383,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_details ON audit_logs USING gin (details);
 
 -- -----------------------------------------------------------------------------
 -- WebAuthn passkeys for admin / staff sign-in
@@ -455,3 +458,59 @@ CREATE TABLE IF NOT EXISTS teleshops (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teleshops_name ON teleshops (LOWER(name));
 CREATE INDEX IF NOT EXISTS idx_teleshops_rto ON teleshops (rto_id);
+
+-- -----------------------------------------------------------------------------
+-- Manual backups (Backup Dashboard) — see db/migrations/2026-11-19-backups.sql
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS backups (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    file_name VARCHAR(255) NOT NULL,
+    backup_type VARCHAR(20) NOT NULL DEFAULT 'database'
+        CHECK (backup_type IN ('database', 'database_files')),
+    purpose VARCHAR(20) NOT NULL DEFAULT 'manual'
+        CHECK (purpose IN ('manual', 'pre_restore')),
+    note TEXT NOT NULL,
+    created_by UUID,
+    created_by_name VARCHAR(255),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ,
+    duration_ms BIGINT,
+    size_bytes BIGINT,
+    checksum_sha256 VARCHAR(64),
+    status VARCHAR(20) NOT NULL DEFAULT 'in_progress'
+        CHECK (status IN ('in_progress', 'success', 'failed')),
+    stage VARCHAR(40),
+    error_message TEXT,
+    storage_backend VARCHAR(20) NOT NULL DEFAULT 'local',
+    storage_path TEXT,
+    -- Latest result of each follow-up operation: { status, startedAt, finishedAt, ... }
+    verify_result JSONB,
+    test_restore_result JSONB,
+    restore_result JSONB,
+    -- What the backup holds: { files: boolean, documents: [{ bucket, count, bytes }] | null }
+    contents JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_backups_started ON backups(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_backups_status ON backups(status);
+
+CREATE TABLE IF NOT EXISTS backup_audit_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    -- No foreign key: the entry must outlive the backup it describes.
+    backup_id UUID,
+    backup_name VARCHAR(255),
+    action VARCHAR(30) NOT NULL
+        CHECK (action IN ('created', 'verified', 'downloaded', 'test_restored', 'restored', 'deleted', 'failed')),
+    actor_id UUID,
+    actor_name VARCHAR(255),
+    ip_address VARCHAR(64),
+    result VARCHAR(20) NOT NULL DEFAULT 'success'
+        CHECK (result IN ('success', 'failure')),
+    details JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_backup_audit_created ON backup_audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_backup_audit_action ON backup_audit_logs(action);
+CREATE INDEX IF NOT EXISTS idx_backup_audit_backup ON backup_audit_logs(backup_id);

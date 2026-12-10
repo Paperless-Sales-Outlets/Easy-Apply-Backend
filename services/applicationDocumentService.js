@@ -208,17 +208,45 @@ export function buildCustomerApplicationPdfBuffer(appData) {
   const customerNic = appData.nic || fd.nic || '—';
   const customerPhone = appData.phone || fd.mobileNumber || fd.contactNumber || '—';
   const customerEmail = fd.email || fd.emailAddress || '—';
-  const customerAddress = fd.installAddress || fd.address || fd.addressLine1 || 'Colombo, Sri Lanka';
+  const installParts = [fd.addressLine1, fd.addressLine2].filter(Boolean);
+  const customerAddress =
+    fd.installAddress ||
+    (installParts.length > 0 ? installParts.join(', ') : fd.address) ||
+    'Colombo, Sri Lanka';
   const customerCity = fd.city || '—';
   const customerDistrict = fd.district || '—';
   const customerPostal = fd.postalCode || '—';
 
-  // Product / Package
+  // Product / Package (supports single product & multi-package cart selections)
   const product = fd.product || {};
-  const productName = product.name || fd.package || fd.packageName || 'SLTMobitel Fibre Connection';
-  const speed = product.speed || fd.speed || 'Up to 300 Mbps';
-  const monthlyRental = product.monthlyPrice ?? fd.monthlyPrice ?? 4490;
-  const installFee = product.installationFee ?? fd.installationFee ?? 2500;
+  const multiItems =
+    Array.isArray(fd.selectedProducts) && fd.selectedProducts.length > 0
+      ? fd.selectedProducts
+      : Array.isArray(fd.cartItems) && fd.cartItems.length > 0
+        ? fd.cartItems
+        : null;
+  const productName = multiItems
+    ? multiItems.map((i) => (typeof i === 'string' ? i : i?.productName || i?.name || i?.title)).filter(Boolean).join(', ')
+    : product.productName ||
+      product.name ||
+      fd.packageName ||
+      fd.package ||
+      fd.otherBroadbandPackage ||
+      fd.broadbandPackage ||
+      'SLTMobitel Fibre Connection';
+  const speed = multiItems
+    ? multiItems.map((i) => i?.speed).filter(Boolean).join(', ') || product.speed || fd.speed || 'Standard'
+    : product.speed || fd.speed || 'Up to 300 Mbps';
+  const monthlyRental = multiItems
+    ? multiItems.reduce((sum, i) => sum + Number(i?.monthlyPrice ?? i?.price ?? 0), 0) || (product.monthlyPrice ?? fd.monthlyPrice ?? 4490)
+    : (product.monthlyPrice ?? fd.monthlyPrice ?? 4490);
+  const installFee = multiItems
+    ? multiItems.reduce((sum, i) => sum + Number(i?.installationFee ?? 0), 0) || (product.installationFee ?? fd.installationFee ?? 0)
+    : (product.installationFee ?? fd.installationFee ?? 2500);
+  const truncateField = (val, max = 38) => {
+    const s = String(val ?? '');
+    return s.length > max ? `${s.slice(0, max - 3)}...` : s;
+  };
   const paymentStatus = String(appData.paymentStatus || (fd.paymentReference ? 'PAID' : 'PENDING')).toUpperCase();
   const paymentRef = fd.paymentReference || appData.paymentDetails?.orderId || 'N/A (Cash / Counter)';
 
@@ -273,7 +301,7 @@ export function buildCustomerApplicationPdfBuffer(appData) {
   ops.push(drawText('F2', 20, 1, 1, 1, MARGIN, topY - 32, 'SLTMOBITEL'));
   ops.push(drawText('F1', 11, 0.85, 0.95, 1, MARGIN + 130, topY - 30, '|  Paperless Digital Sales Outlet'));
   ops.push(drawText('F2', 12, 1, 1, 1, MARGIN, topY - 54, 'OFFICIAL CUSTOMER SERVICE APPLICATION FORM'));
-  ops.push(drawText('F1', 9, 0.8, 0.9, 1, MARGIN, topY - 68, 'Sri Lanka Telecom PLC  •  Digitally Signed Legal Electronic Record'));
+  ops.push(drawText('F1', 9, 0.8, 0.9, 1, MARGIN, topY - 68, 'Sri Lanka Telecom PLC  |  Digitally Signed Legal Electronic Record'));
 
   // Reference Number Plaque (Right aligned in banner)
   const plaqueW = 160;
@@ -326,10 +354,10 @@ export function buildCustomerApplicationPdfBuffer(appData) {
       ops.push(fillRect(BG_LIGHT[0], BG_LIGHT[1], BG_LIGHT[2], MARGIN, rY - 13, CONTENT_W, rowH));
     }
     ops.push(drawText('F2', 8, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], col1, rY - 10, row[0][0]));
-    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal1, rY - 10, String(row[0][1]).slice(0, 36)));
+    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal1, rY - 10, truncateField(row[0][1], 40)));
 
     ops.push(drawText('F2', 8, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], col2, rY - 10, row[1][0]));
-    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal2, rY - 10, String(row[1][1]).slice(0, 34)));
+    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal2, rY - 10, truncateField(row[1][1], 36)));
   });
   ops.push(strokeRect(BORDER_LIGHT[0], BORDER_LIGHT[1], BORDER_LIGHT[2], 0.6, MARGIN, currY - custInfoRows.length * rowH + 5, CONTENT_W, custInfoRows.length * rowH));
 
@@ -350,10 +378,10 @@ export function buildCustomerApplicationPdfBuffer(appData) {
       ops.push(fillRect(BG_LIGHT[0], BG_LIGHT[1], BG_LIGHT[2], MARGIN, rY - 13, CONTENT_W, rowH));
     }
     ops.push(drawText('F2', 8, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], col1, rY - 10, row[0][0]));
-    ops.push(drawText('F2', 8.5, SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], colVal1, rY - 10, String(row[0][1]).slice(0, 36)));
+    ops.push(drawText('F2', 8.5, SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], colVal1, rY - 10, truncateField(row[0][1], 40)));
 
     ops.push(drawText('F2', 8, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], col2, rY - 10, row[1][0]));
-    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal2, rY - 10, String(row[1][1]).slice(0, 34)));
+    ops.push(drawText('F1', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], colVal2, rY - 10, truncateField(row[1][1], 36)));
   });
   ops.push(strokeRect(BORDER_LIGHT[0], BORDER_LIGHT[1], BORDER_LIGHT[2], 0.6, MARGIN, currY - srvRows.length * rowH + 5, CONTENT_W, srvRows.length * rowH));
 
@@ -411,7 +439,7 @@ export function buildCustomerApplicationPdfBuffer(appData) {
     // Official Digital Verification Stamp if drawn signature is in OTP/Text mode
     ops.push(fillRect(BG_LIGHT[0], BG_LIGHT[1], BG_LIGHT[2], custSigX + 10, sigBoxY + 36, sigBoxW - 20, 36));
     ops.push(strokeRect(SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], 0.6, custSigX + 10, sigBoxY + 36, sigBoxW - 20, 36));
-    ops.push(drawText('F2', 9, SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], custSigX + 16, sigBoxY + 54, '✔ DIGITALLY VERIFIED SIGNATURE'));
+    ops.push(drawText('F2', 9, SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], custSigX + 16, sigBoxY + 54, '[VERIFIED] DIGITALLY VERIFIED SIGNATURE'));
     ops.push(drawText('F1', 7.5, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], custSigX + 16, sigBoxY + 42, `Signed via OTP / Portal by ${customerName}`));
   }
 
@@ -433,7 +461,7 @@ export function buildCustomerApplicationPdfBuffer(appData) {
     // Official Sales Officer Endorsement Seal
     ops.push(fillRect(0.94, 0.98, 0.95, staffSigX + 10, sigBoxY + 36, sigBoxW - 20, 36));
     ops.push(strokeRect(SLT_GREEN[0], SLT_GREEN[1], SLT_GREEN[2], 0.8, staffSigX + 10, sigBoxY + 36, sigBoxW - 20, 36));
-    ops.push(drawText('F2', 9, SLT_GREEN[0], SLT_GREEN[1], SLT_GREEN[2], staffSigX + 16, sigBoxY + 54, '✔ AUTHORIZED SALES OFFICER ENDORSEMENT'));
+    ops.push(drawText('F2', 9, SLT_GREEN[0], SLT_GREEN[1], SLT_GREEN[2], staffSigX + 16, sigBoxY + 54, '[ENDORSED] AUTHORIZED SALES OFFICER'));
     ops.push(drawText('F1', 7.5, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], staffSigX + 16, sigBoxY + 42, `Endorsed by Officer ${salesOfficerName} (#${salesOfficerEmpNo})`));
   }
 
@@ -452,7 +480,7 @@ export function buildCustomerApplicationPdfBuffer(appData) {
   // Security Ribbon Indicator
   ops.push(fillRect(CERT_GOLD[0], CERT_GOLD[1], CERT_GOLD[2], MARGIN, currY - 14, CONTENT_W, 14));
   ops.push(drawText('F2', 8, 1, 1, 1, MARGIN + 10, currY - 10,
-    '🛡️  DIGITALLY GENERATED & CERTIFIED UNDER ELECTRONIC TRANSACTIONS ACT NO. 19 OF 2006 (SRI LANKA)'));
+    'DIGITALLY GENERATED & CERTIFIED UNDER ELECTRONIC TRANSACTIONS ACT NO. 19 OF 2006 (SRI LANKA)'));
 
   ops.push(drawText('F2', 8, CERT_GOLD[0], CERT_GOLD[1], CERT_GOLD[2], MARGIN + 12, currY - 27, 'DIGITAL CERTIFICATE ID:'));
   ops.push(drawText('F2', 8.5, TEXT_DARK[0], TEXT_DARK[1], TEXT_DARK[2], MARGIN + 130, currY - 27, certificateId));
@@ -467,9 +495,9 @@ export function buildCustomerApplicationPdfBuffer(appData) {
   const footerY = 20;
   ops.push(drawLine(BORDER_LIGHT[0], BORDER_LIGHT[1], BORDER_LIGHT[2], 0.8, MARGIN, footerY + 16, PAGE.width - MARGIN, footerY + 16));
   ops.push(drawText('F1', 7.5, TEXT_MUTED[0], TEXT_MUTED[1], TEXT_MUTED[2], MARGIN, footerY + 6,
-    `© ${new Date().getFullYear()} Sri Lanka Telecom PLC. All rights reserved.  •  Confidential Official Document`));
+    `(c) ${new Date().getFullYear()} Sri Lanka Telecom PLC. All rights reserved.  |  Confidential Official Document`));
   ops.push(drawText('F2', 7.5, SLT_BLUE[0], SLT_BLUE[1], SLT_BLUE[2], PAGE.width - MARGIN - 120, footerY + 6,
-    'Page 1 of 1  •  Original Record'));
+    'Page 1 of 1  |  Original Record'));
 
   // ─────────────────────────────────────────────────────────────────────────────
   // PDF Object Assembly
@@ -688,22 +716,12 @@ export async function getCustomerApplicationPdf(referenceNumberOrId) {
   }
 
   const ref = appRecord.referenceNumber;
-  const localFilePath = path.join(process.cwd(), 'uploads', 'applications', `Application_${ref}.pdf`);
 
-  if (fs.existsSync(localFilePath)) {
-    const buffer = fs.readFileSync(localFilePath);
-    return {
-      buffer,
-      fileName: `Application_${ref}.pdf`,
-      referenceNumber: ref,
-    };
-  }
-
-  // Generate and store on demand
-  const genResult = await generateAndStoreCustomerApplication(appRecord);
+  // Build fresh on-demand so formatting updates and latest status always reflect cleanly
+  const { buffer } = buildCustomerApplicationPdfBuffer(appRecord);
   return {
-    buffer: genResult.buffer,
-    fileName: genResult.fileName,
+    buffer,
+    fileName: `Application_${ref}.pdf`,
     referenceNumber: ref,
   };
 }
