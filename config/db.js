@@ -89,6 +89,12 @@ function scheduleRetry() {
 
 export const isDbConnected = () => isConnected;
 
+export const setDbConnectedForTest = (connected) => {
+  if (process.env.NODE_ENV === 'test') {
+    isConnected = Boolean(connected);
+  }
+};
+
 // Execute parameterized SQL query
 export async function query(text, params = []) {
   const start = Date.now();
@@ -124,7 +130,7 @@ export function toCamelCase(row) {
   const camel = {};
   for (const [key, value] of Object.entries(row)) {
     const camelKey = key.replace(/_([a-z0-9])/g, (_, g) => g.toUpperCase());
-    
+
     if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
       camel[camelKey] = toCamelCase(value);
     } else if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'object' && !(value[0] instanceof Date)) {
