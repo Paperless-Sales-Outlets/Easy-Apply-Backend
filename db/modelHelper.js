@@ -1,5 +1,33 @@
 import { query, toCamelCase } from '../config/db.js';
 
+// Tables where "delete" only hides a row by setting deleted_at (soft delete).
+// Every query built by this helper skips hidden rows for these tables. Pass
+// { includeDeleted: true } to createQueryBuilder to see them (e.g. to restore).
+export const SOFT_DELETE_TABLES = new Set([
+  'users',
+  'staff_roles',
+  'privileges',
+  'passkeys',
+  'sales_officer_qrs',
+  'new_connection_drafts',
+]);
+
+/** Adds "deleted_at IS NULL" to a WHERE clause for soft-delete tables. */
+export function excludeDeleted(tableName, whereText = '') {
+  if (!SOFT_DELETE_TABLES.has(tableName)) return whereText;
+  return whereText ? `${whereText} AND deleted_at IS NULL` : 'WHERE deleted_at IS NULL';
+}
+
+/** Soft delete: hides the row (sets deleted_at) instead of running DELETE. Returns rows hidden. */
+export async function softDeleteById(tableName, id) {
+  if (!SOFT_DELETE_TABLES.has(tableName)) throw new Error(`${tableName} does not support soft delete`);
+  const res = await query(
+    `UPDATE ${tableName} SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+    [id]
+  );
+  return res.rowCount;
+}
+
 // Convert camelCase string to snake_case
 export function toSnakeCase(str) {
   // All-caps keys (NIC, OTP) are single words: 'NIC' must map to "nic", not "_n_i_c".
@@ -195,7 +223,8 @@ export function buildWhereClause(filter = {}, startIndex = 1) {
  * Creates a thenable QueryBuilder that behaves like Mongoose's Query:
  * supports .sort(), .limit(), .skip(), .select(), .distinct(), .lean(), and await.
  */
-export function createQueryBuilder({ tableName, baseQuery, countQuery = false, filter = {}, ModelClass = null }) {
+export function createQueryBuilder({ tableName, baseQuery, countQuery = false, filter = {}, ModelClass = null, includeDeleted = false }) {
+  const liveWhere = (whereText) => (includeDeleted ? whereText : excludeDeleted(tableName, whereText));
   let sortClause = '';
   let limitClause = '';
   let offsetClause = '';
@@ -273,7 +302,8 @@ export function createQueryBuilder({ tableName, baseQuery, countQuery = false, f
 
     async distinct(field) {
       const col = field === '_id' ? 'id' : field.includes('.') ? formatColumnOrPath(field) : toSnakeCase(field);
-      const { whereText, values } = buildWhereClause(filter);
+      const { whereText: rawWhere, values } = buildWhereClause(filter);
+      const whereText = liveWhere(rawWhere);
       const sql = `SELECT DISTINCT ${col} as val FROM ${tableName} ${whereText ? `${whereText} AND` : 'WHERE'} ${col} IS NOT NULL`;
       const res = await query(sql, values);
       return res.rows.map((r) => r.val);
@@ -282,7 +312,8 @@ export function createQueryBuilder({ tableName, baseQuery, countQuery = false, f
     // Promise implementation
     async then(resolve, reject) {
       try {
-        const { whereText, values } = buildWhereClause(filter);
+        const { whereText: rawWhere, values } = buildWhereClause(filter);
+        const whereText = liveWhere(rawWhere);
 
         if (countQuery) {
           const sql = `SELECT COUNT(*)::int as count FROM ${tableName} ${whereText}`;
@@ -359,8 +390,8 @@ export function createFindByIdQueryBuilder({ tableName, id, ModelClass = null })
  * Generic findOneAndUpdate helper for PostgreSQL models mimicking Mongoose.
  */
 export async function genericFindOneAndUpdate(tableName, filter, update = {}, options = {}, ModelClass = null) {
-  const { whereText, values } = buildWhereClause(filter);
-  const findSql = `SELECT * FROM ${tableName} ${whereText} LIMIT 1`;
+  const { whereText: rawWhere, values } = buildWhereClause(filter);
+  const findSql = `SELECT * FROM ${tableName} ${excludeDeleted(tableName, rawWhere)} LIMIT 1`;
   const findRes = await query(findSql, values);
 
   if (findRes.rows.length === 0) {

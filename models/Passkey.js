@@ -34,7 +34,8 @@ function where(filter = {}) {
   if (filter._id) add('id', filter._id);
   if (filter.userId) add('user_id', filter.userId);
   if (filter.credentialID) add('credential_id', filter.credentialID);
-  return { text: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
+  clauses.push('deleted_at IS NULL'); // soft-deleted passkeys are hidden
+  return { text: `WHERE ${clauses.join(' AND ')}`, values };
 }
 
 const pick = (doc, fields) =>
@@ -108,9 +109,10 @@ const Passkey = {
   },
 
   async deleteOne(filter = {}) {
+    if (!filter._id && !filter.userId && !filter.credentialID) throw new Error('Passkey.deleteOne requires a filter');
     const { text, values } = where(filter);
-    if (!text) throw new Error('Passkey.deleteOne requires a filter');
-    await query(`DELETE FROM passkeys ${text}`, values);
+    // Soft delete: hide the passkey, keep the row.
+    await query(`UPDATE passkeys SET deleted_at = NOW() ${text}`, values);
   },
 };
 

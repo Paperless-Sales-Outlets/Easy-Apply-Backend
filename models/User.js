@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
-import { query, toCamelCase } from '../config/db.js';
+import { query, toCamelCase, withTransaction } from '../config/db.js';
 import {
   buildWhereClause,
+  excludeDeleted,
   formatColumnOrPath,
   createQueryBuilder,
   createFindOneQueryBuilder,
@@ -146,7 +147,8 @@ const User = {
   async updateMany(filter = {}, update = {}) {
     const entries = Object.entries(update.$set || update);
     const assignments = entries.map(([key], i) => `${formatColumnOrPath(key)} = $${i + 1}`);
-    const { whereText, values } = buildWhereClause(filter, entries.length + 1);
+    const { whereText: rawWhere, values } = buildWhereClause(filter, entries.length + 1);
+    const whereText = excludeDeleted('users', rawWhere);
     const res = await query(
       `UPDATE users SET ${assignments.join(', ')}, updated_at = NOW() ${whereText}`,
       [...entries.map(([, value]) => value), ...values]
@@ -154,11 +156,21 @@ const User = {
     return { modifiedCount: res.rowCount };
   },
 
+  // Soft delete: the account is hidden (deleted_at set), never removed. Its
+  // passkeys and sales QR code are hidden with it, so the person can no longer
+  // sign in and their old tracking links stop working. Name kept for callers.
   async findByIdAndDelete(id) {
     if (!id) return null;
     const existing = await User.findById(id);
     if (!existing) return null;
-    await query(`DELETE FROM users WHERE id = $1`, [id]);
+    await withTransaction(async (client) => {
+      await client.query(`UPDATE users SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      await client.query(`UPDATE passkeys SET deleted_at = NOW() WHERE user_id = $1 AND deleted_at IS NULL`, [id]);
+      await client.query(
+        `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE WHERE officer_id = $1 AND deleted_at IS NULL`,
+        [id]
+      );
+    });
     return existing;
   },
 
@@ -170,7 +182,7 @@ const User = {
       const res = await query(
         `SELECT role as "_id", COUNT(*)::int as count 
          FROM users 
-         WHERE role = ANY($1) 
+         WHERE role = ANY($1) AND deleted_at IS NULL
          GROUP BY role`,
         [roles]
       );

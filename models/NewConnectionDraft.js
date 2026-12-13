@@ -4,6 +4,7 @@ import {
   createQueryBuilder,
   createFindOneQueryBuilder,
   createFindByIdQueryBuilder,
+  softDeleteById,
 } from '../db/modelHelper.js';
 
 // Drafts never expire: a customer can resume any time until they submit or
@@ -129,7 +130,7 @@ const NewConnectionDraft = {
     if (!id) return null;
     const existing = await NewConnectionDraft.findById(id);
     if (!existing) return null;
-    await query(`DELETE FROM new_connection_drafts WHERE id = $1`, [id]);
+    await softDeleteById('new_connection_drafts', id); // hidden, not removed
     return existing;
   },
 

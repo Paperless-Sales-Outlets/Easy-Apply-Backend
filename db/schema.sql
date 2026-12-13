@@ -11,23 +11,27 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS staff_roles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name VARCHAR(100) NOT NULL UNIQUE,
+    name VARCHAR(100) NOT NULL,
     description TEXT,
     permissions TEXT[] DEFAULT '{}',
     is_system BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_staff_roles_name_live ON staff_roles(name) WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS privileges (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    key VARCHAR(100) NOT NULL UNIQUE,
+    key VARCHAR(100) NOT NULL,
     name VARCHAR(100) NOT NULL,
     description TEXT,
     is_system BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_privileges_key_live ON privileges(key) WHERE deleted_at IS NULL;
 
 -- -----------------------------------------------------------------------------
 -- 2. Users Table (Staff & Admins) - Preserves bcrypt password hashes
@@ -35,19 +39,24 @@ CREATE TABLE IF NOT EXISTS privileges (
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) UNIQUE,
-    phone VARCHAR(50) UNIQUE,
-    nic VARCHAR(50) UNIQUE,
+    email VARCHAR(255),
+    phone VARCHAR(50),
+    nic VARCHAR(50),
     role VARCHAR(50) NOT NULL,
-    employee_number VARCHAR(50) UNIQUE,
+    employee_number VARCHAR(50),
     permissions TEXT[] DEFAULT '{}',
     is_active BOOLEAN DEFAULT TRUE,
     password_hash VARCHAR(255),
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_live ON users(email) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone_live ON users(phone) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_nic_live ON users(nic) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_employee_number_live ON users(employee_number) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_employee_number ON users(employee_number);
 
@@ -164,13 +173,14 @@ CREATE TABLE IF NOT EXISTS new_connection_drafts (
     resume_until TIMESTAMPTZ NOT NULL,
     expired_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
 
 -- At most one active draft per mobile number
 CREATE UNIQUE INDEX IF NOT EXISTS idx_draft_phone_active_unique 
     ON new_connection_drafts(phone) 
-    WHERE status = 'active';
+    WHERE status = 'active' AND deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_draft_status_resume ON new_connection_drafts(status, resume_until);
 
@@ -204,8 +214,8 @@ CREATE INDEX IF NOT EXISTS idx_cart_items_cart_id ON cart_items(cart_id);
 CREATE TABLE IF NOT EXISTS sales_officer_qrs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     officer_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    employee_number VARCHAR(50) NOT NULL UNIQUE,
-    tracking_token VARCHAR(100) NOT NULL UNIQUE,
+    employee_number VARCHAR(50) NOT NULL,
+    tracking_token VARCHAR(100) NOT NULL,
     qr_url TEXT NOT NULL,
     is_active BOOLEAN DEFAULT TRUE,
     scans_count INTEGER DEFAULT 0,
@@ -214,9 +224,12 @@ CREATE TABLE IF NOT EXISTS sales_officer_qrs (
     previous_tokens JSONB DEFAULT '[]'::jsonb,
     metadata JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: hidden together with its officer
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_officer_qrs_employee_number_live ON sales_officer_qrs(employee_number) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_officer_qrs_tracking_token_live ON sales_officer_qrs(tracking_token) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_sales_officer_qrs_token ON sales_officer_qrs(tracking_token);
 CREATE INDEX IF NOT EXISTS idx_sales_officer_qrs_emp ON sales_officer_qrs(employee_number);
 
@@ -400,7 +413,8 @@ CREATE TABLE IF NOT EXISTS passkeys (
     device_name VARCHAR(100) DEFAULT 'Passkey Device',
     last_used_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
 
 CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
@@ -422,9 +436,10 @@ CREATE TABLE IF NOT EXISTS regions (
     name VARCHAR(100) NOT NULL,
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_regions_name ON regions (LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_regions_name ON regions (LOWER(name)) WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS provinces (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -432,9 +447,10 @@ CREATE TABLE IF NOT EXISTS provinces (
     region_id UUID NOT NULL REFERENCES regions(id) ON DELETE RESTRICT,
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_provinces_name ON provinces (LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_provinces_name ON provinces (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_provinces_region ON provinces (region_id);
 
 CREATE TABLE IF NOT EXISTS rtos (
@@ -443,9 +459,10 @@ CREATE TABLE IF NOT EXISTS rtos (
     province_id UUID NOT NULL REFERENCES provinces(id) ON DELETE RESTRICT,
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_rtos_name ON rtos (LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_rtos_name ON rtos (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_rtos_province ON rtos (province_id);
 
 CREATE TABLE IF NOT EXISTS teleshops (
@@ -454,9 +471,10 @@ CREATE TABLE IF NOT EXISTS teleshops (
     rto_id UUID NOT NULL REFERENCES rtos(id) ON DELETE RESTRICT,
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_teleshops_name ON teleshops (LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_teleshops_name ON teleshops (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_teleshops_rto ON teleshops (rto_id);
 
 -- -----------------------------------------------------------------------------
@@ -489,7 +507,8 @@ CREATE TABLE IF NOT EXISTS backups (
     restore_result JSONB,
     -- What the backup holds: { files: boolean, documents: [{ bucket, count, bytes }] | null }
     contents JSONB,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ NULL  -- soft delete: the stored file is removed, the record stays
 );
 
 CREATE INDEX IF NOT EXISTS idx_backups_started ON backups(started_at DESC);
