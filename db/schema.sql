@@ -414,7 +414,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_audit_logs_details ON audit_logs USING gin (details);
 
 -- -----------------------------------------------------------------------------
--- WebAuthn passkeys for admin / staff sign-in
+-- WebAuthn passkeys: LEGACY. The passkey sign-in feature was removed from the app;
+-- these two tables are kept only so existing rows are never lost. Nothing reads
+-- or writes them any more.
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS passkeys (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

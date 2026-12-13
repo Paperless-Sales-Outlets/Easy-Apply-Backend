@@ -16,11 +16,10 @@ Times are stored in UTC (Sri Lanka is +5:30).
 
 | Table | Hidden by | Notes |
 |---|---|---|
-| `users` | Admin → Users → delete | Also hides the user's `passkeys` and `sales_officer_qrs` (QR set inactive) |
+| `users` | Admin → Users → delete | Also hides the user's `sales_officer_qrs` (QR set inactive) |
 | `staff_roles`, `privileges` | Admin → Roles / Privileges | Still blocked while in use (counts only live rows) |
 | `regions`, `provinces`, `rtos`, `teleshops` | Admin → Branches | Still blocked while the entry has live children |
 | `backups` | Admin → Backups | The stored backup **file is still removed**; only the DB record is kept |
-| `passkeys` | Staff removes own passkey | |
 | `new_connection_drafts` | Customer discards draft | Photo files are kept in storage |
 
 Carts (`cart_items`) are working state rewritten on every save and are unchanged.

@@ -7,7 +7,6 @@ export const SOFT_DELETE_TABLES = new Set([
   'users',
   'staff_roles',
   'privileges',
-  'passkeys',
   'sales_officer_qrs',
   'new_connection_drafts',
 ]);
