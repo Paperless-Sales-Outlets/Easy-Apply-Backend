@@ -121,7 +121,7 @@ async function runSetup() {
     await appClient.query(
       `INSERT INTO users (name, email, phone, role, permissions, is_active, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING`,
       ['System Administrator', 'admin@slt.lk', '0770000000', 'admin', ['all'], true, defaultHash]
     );
 
@@ -129,7 +129,7 @@ async function runSetup() {
     const officerRes = await appClient.query(
       `INSERT INTO users (name, email, phone, role, employee_number, permissions, is_active, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (email) DO UPDATE SET employee_number = $5
+       ON CONFLICT (email) WHERE deleted_at IS NULL DO UPDATE SET employee_number = $5
        RETURNING id, employee_number`,
       ['Kavinda Jayasuriya', 'so@slt.lk', '0771234567', 'sales officer', '095756', ['sales_officer'], true, defaultHash]
     );
@@ -140,7 +140,7 @@ async function runSetup() {
       await appClient.query(
         `INSERT INTO sales_officer_qrs (officer_id, employee_number, tracking_token, qr_url, is_active)
          VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (employee_number) DO NOTHING`,
+         ON CONFLICT (employee_number) WHERE deleted_at IS NULL DO NOTHING`,
         [
           officerId,
           '095756',

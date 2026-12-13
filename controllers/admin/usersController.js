@@ -2,6 +2,7 @@ import User from '../../models/User.js';
 import StaffRole from '../../models/StaffRole.js';
 import RefreshToken from '../../models/RefreshToken.js';
 import { recordAudit } from '../../services/auditService.js';
+import { deleterOf } from '../../db/modelHelper.js';
 import { findUnknownPrivilege } from './rolesController.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -255,7 +256,7 @@ export const deleteAdminUser = async (req, res, next) => {
       return next(new Error('User not found'));
     }
 
-    await User.findByIdAndDelete(id);
+    await User.findByIdAndDelete(id, deleterOf(req.user));
     await recordAudit({
       req,
       action: 'DELETE',

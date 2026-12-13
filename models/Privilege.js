@@ -1,5 +1,5 @@
 import { query, toCamelCase } from '../config/db.js';
-import { buildWhereClause, createQueryBuilder } from '../db/modelHelper.js';
+import { buildWhereClause, createQueryBuilder, excludeDeleted, softDeleteById } from '../db/modelHelper.js';
 
 export class PrivilegeInstance {
   constructor(data = {}) {
@@ -24,13 +24,13 @@ export class PrivilegeInstance {
 const Privilege = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM privileges WHERE id = $1`, [id]);
+    const res = await query(`SELECT * FROM privileges WHERE id = $1 AND deleted_at IS NULL`, [id]);
     return res.rows.length ? new PrivilegeInstance(res.rows[0]) : null;
   },
 
   async findOne(filter = {}) {
-    const { whereText, values } = buildWhereClause(filter);
-    const sql = `SELECT * FROM privileges ${whereText} LIMIT 1`;
+    const { whereText: rawWhere, values } = buildWhereClause(filter);
+    const sql = `SELECT * FROM privileges ${excludeDeleted('privileges', rawWhere)} LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? new PrivilegeInstance(res.rows[0]) : null;
   },
@@ -47,7 +47,7 @@ const Privilege = {
     const res = await query(
       `INSERT INTO privileges (key, name, description, is_system, created_at, updated_at)
        VALUES ($1, $2, $3, $4, NOW(), NOW())
-       ON CONFLICT (key) DO UPDATE
+       ON CONFLICT (key) WHERE deleted_at IS NULL DO UPDATE
        SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = NOW()
        RETURNING *`,
       [
@@ -76,11 +76,11 @@ const Privilege = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await Privilege.findById(id);
     if (!existing) return null;
-    await query(`DELETE FROM privileges WHERE id = $1`, [id]);
+    await softDeleteById('privileges', id, deletedBy); // hidden, not removed
     return existing;
   },
 };
