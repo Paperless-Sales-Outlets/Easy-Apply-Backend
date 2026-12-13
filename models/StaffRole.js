@@ -73,11 +73,11 @@ const StaffRole = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await StaffRole.findById(id);
     if (!existing) return null;
-    await softDeleteById('staff_roles', id); // hidden, not removed
+    await softDeleteById('staff_roles', id, deletedBy); // hidden, not removed
     return existing;
   },
 };

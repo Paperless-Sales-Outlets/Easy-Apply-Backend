@@ -202,7 +202,8 @@ export const deleteDraft = async (req, res, next) => {
     if (draft) {
       // Soft delete: the draft is hidden, not removed. Its photo files stay in
       // storage too, because the hidden draft still points at them.
-      await NewConnectionDraft.findByIdAndDelete(draft.id || draft._id);
+      // The customer is not a staff account, so only a name is recorded.
+      await NewConnectionDraft.findByIdAndDelete(draft.id || draft._id, { id: null, name: `Customer ${req.draftPhone}` });
     }
 
     res.status(200).json({ success: true, message: 'Draft deleted' });

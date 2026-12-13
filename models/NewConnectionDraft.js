@@ -126,11 +126,11 @@ const NewConnectionDraft = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await NewConnectionDraft.findById(id);
     if (!existing) return null;
-    await softDeleteById('new_connection_drafts', id); // hidden, not removed
+    await softDeleteById('new_connection_drafts', id, deletedBy); // hidden, not removed
     return existing;
   },
 

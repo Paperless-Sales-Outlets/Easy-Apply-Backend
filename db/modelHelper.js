@@ -18,12 +18,21 @@ export function excludeDeleted(tableName, whereText = '') {
   return whereText ? `${whereText} AND deleted_at IS NULL` : 'WHERE deleted_at IS NULL';
 }
 
-/** Soft delete: hides the row (sets deleted_at) instead of running DELETE. Returns rows hidden. */
-export async function softDeleteById(tableName, id) {
+/** Turns a logged-in user (req.user) into { id, name } for the deleted_by columns. */
+export const deleterOf = (user) =>
+  user ? { id: user._id || user.id || null, name: user.name || user.email || null } : null;
+
+/**
+ * Soft delete: hides the row (sets deleted_at) instead of running DELETE, and
+ * records who did it ({ id, name }; null for customers or the system).
+ * Returns the number of rows hidden.
+ */
+export async function softDeleteById(tableName, id, deletedBy = null) {
   if (!SOFT_DELETE_TABLES.has(tableName)) throw new Error(`${tableName} does not support soft delete`);
   const res = await query(
-    `UPDATE ${tableName} SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
-    [id]
+    `UPDATE ${tableName} SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3
+     WHERE id = $1 AND deleted_at IS NULL`,
+    [id, deletedBy?.id || null, deletedBy?.name || null]
   );
   return res.rowCount;
 }

@@ -76,11 +76,11 @@ const Privilege = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await Privilege.findById(id);
     if (!existing) return null;
-    await softDeleteById('privileges', id); // hidden, not removed
+    await softDeleteById('privileges', id, deletedBy); // hidden, not removed
     return existing;
   },
 };

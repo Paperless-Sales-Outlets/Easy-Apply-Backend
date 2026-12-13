@@ -17,7 +17,10 @@ CREATE TABLE IF NOT EXISTS staff_roles (
     is_system BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_staff_roles_name_live ON staff_roles(name) WHERE deleted_at IS NULL;
 
@@ -29,7 +32,10 @@ CREATE TABLE IF NOT EXISTS privileges (
     is_system BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_privileges_key_live ON privileges(key) WHERE deleted_at IS NULL;
 
@@ -50,7 +56,10 @@ CREATE TABLE IF NOT EXISTS users (
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_live ON users(email) WHERE deleted_at IS NULL;
@@ -174,7 +183,10 @@ CREATE TABLE IF NOT EXISTS new_connection_drafts (
     expired_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 
 -- At most one active draft per mobile number
@@ -225,7 +237,10 @@ CREATE TABLE IF NOT EXISTS sales_officer_qrs (
     metadata JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: hidden together with its officer
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: hidden together with its officer
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_officer_qrs_employee_number_live ON sales_officer_qrs(employee_number) WHERE deleted_at IS NULL;
@@ -414,7 +429,10 @@ CREATE TABLE IF NOT EXISTS passkeys (
     last_used_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 
 CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
@@ -437,7 +455,10 @@ CREATE TABLE IF NOT EXISTS regions (
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_regions_name ON regions (LOWER(name)) WHERE deleted_at IS NULL;
 
@@ -448,7 +469,10 @@ CREATE TABLE IF NOT EXISTS provinces (
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_provinces_name ON provinces (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_provinces_region ON provinces (region_id);
@@ -460,7 +484,10 @@ CREATE TABLE IF NOT EXISTS rtos (
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_rtos_name ON rtos (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_rtos_province ON rtos (province_id);
@@ -472,7 +499,10 @@ CREATE TABLE IF NOT EXISTS teleshops (
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: NULL = live
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: NULL = live
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teleshops_name ON teleshops (LOWER(name)) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_teleshops_rto ON teleshops (rto_id);
@@ -508,7 +538,10 @@ CREATE TABLE IF NOT EXISTS backups (
     -- What the backup holds: { files: boolean, documents: [{ bucket, count, bytes }] | null }
     contents JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted_at TIMESTAMPTZ NULL  -- soft delete: the stored file is removed, the record stays
+    deleted_at TIMESTAMPTZ NULL,  -- soft delete: the stored file is removed, the record stays
+    deleted_by UUID NULL,  -- who deleted it
+    deleted_by_name VARCHAR(255) NULL,  -- their name at that time
+    record_status TEXT GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN 'available' ELSE 'deleted' END) STORED
 );
 
 CREATE INDEX IF NOT EXISTS idx_backups_started ON backups(started_at DESC);

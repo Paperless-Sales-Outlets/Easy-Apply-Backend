@@ -108,11 +108,14 @@ const Passkey = {
     return toDoc(res.rows[0]);
   },
 
-  async deleteOne(filter = {}) {
+  async deleteOne(filter = {}, deletedBy = null) {
     if (!filter._id && !filter.userId && !filter.credentialID) throw new Error('Passkey.deleteOne requires a filter');
     const { text, values } = where(filter);
-    // Soft delete: hide the passkey, keep the row.
-    await query(`UPDATE passkeys SET deleted_at = NOW() ${text}`, values);
+    // Soft delete: hide the passkey, keep the row, and record who did it.
+    await query(
+      `UPDATE passkeys SET deleted_at = NOW(), deleted_by = $${values.length + 1}, deleted_by_name = $${values.length + 2} ${text}`,
+      [...values, deletedBy?.id || null, deletedBy?.name || null]
+    );
   },
 };
 

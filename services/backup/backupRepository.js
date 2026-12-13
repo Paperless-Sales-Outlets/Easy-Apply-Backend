@@ -76,8 +76,11 @@ export async function getBackup(id) {
 
 // Soft delete: the record is hidden (deleted_at) but kept for the audit trail.
 // The stored backup file itself is removed by the caller before this runs.
-export async function deleteBackupRow(id) {
-  await query('UPDATE backups SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL', [id]);
+export async function deleteBackupRow(id, actor = null) {
+  await query(
+    'UPDATE backups SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL',
+    [id, actor?.id || null, actor?.name || null]
+  );
 }
 
 /** Backups that hold (or are about to hold) a stored file — these count against the maximum. */

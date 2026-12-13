@@ -295,7 +295,7 @@ export const deletePasskey = async (req, res, next) => {
       });
     }
 
-    await Passkey.deleteOne({ _id: passkey._id });
+    await Passkey.deleteOne({ _id: passkey._id }, { id: user._id || user.id, name: user.name || user.email });
 
     await recordAudit({
       req,

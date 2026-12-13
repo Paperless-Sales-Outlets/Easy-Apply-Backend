@@ -1,5 +1,6 @@
 import { query } from '../../config/db.js';
 import { recordAudit } from '../../services/auditService.js';
+import { deleterOf } from '../../db/modelHelper.js';
 
 // The branch hierarchy: Region → Province → RTO → Teleshop. Each level below
 // Region belongs to one entry of the level above it.
@@ -187,7 +188,11 @@ export const deleteBranch = async (req, res, next) => {
     }
 
     // Soft delete: hide the entry (deleted_at), keep the row.
-    await query(`UPDATE ${table} SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    const who = deleterOf(req.user);
+    await query(
+      `UPDATE ${table} SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL`,
+      [id, who?.id || null, who?.name || null]
+    );
     await recordAudit({ req, action: 'DELETE', module: 'Branches', targetId: id, description: `Deleted ${label} ${existing.name}` });
     res.status(200).json({ success: true, message: `${label} deleted` });
   } catch (error) {

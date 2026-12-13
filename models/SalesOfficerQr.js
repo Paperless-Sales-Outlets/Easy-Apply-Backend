@@ -142,20 +142,21 @@ const SalesOfficerQr = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await SalesOfficerQr.findById(id);
     if (!existing) return null;
-    await softDeleteById('sales_officer_qrs', id); // hidden, not removed
+    await softDeleteById('sales_officer_qrs', id, deletedBy); // hidden, not removed
     return existing;
   },
 
-  async deleteOne(filter = {}) {
+  async deleteOne(filter = {}, deletedBy = null) {
     const { whereText, values } = buildWhereClause(filter);
+    const n = values.length;
     await query(
-      `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE
+      `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE, deleted_by = $${n + 1}, deleted_by_name = $${n + 2}
        WHERE id IN (SELECT id FROM sales_officer_qrs ${excludeDeleted('sales_officer_qrs', whereText)} LIMIT 1)`,
-      values
+      [...values, deletedBy?.id || null, deletedBy?.name || null]
     );
   },
 };

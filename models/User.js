@@ -159,16 +159,25 @@ const User = {
   // Soft delete: the account is hidden (deleted_at set), never removed. Its
   // passkeys and sales QR code are hidden with it, so the person can no longer
   // sign in and their old tracking links stop working. Name kept for callers.
-  async findByIdAndDelete(id) {
+  // deletedBy = { id, name } of whoever deleted it (see deleterOf in modelHelper).
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await User.findById(id);
     if (!existing) return null;
+    const who = [deletedBy?.id || null, deletedBy?.name || null];
     await withTransaction(async (client) => {
-      await client.query(`UPDATE users SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, [id]);
-      await client.query(`UPDATE passkeys SET deleted_at = NOW() WHERE user_id = $1 AND deleted_at IS NULL`, [id]);
       await client.query(
-        `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE WHERE officer_id = $1 AND deleted_at IS NULL`,
-        [id]
+        `UPDATE users SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL`,
+        [id, ...who]
+      );
+      await client.query(
+        `UPDATE passkeys SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE user_id = $1 AND deleted_at IS NULL`,
+        [id, ...who]
+      );
+      await client.query(
+        `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE, deleted_by = $2, deleted_by_name = $3
+         WHERE officer_id = $1 AND deleted_at IS NULL`,
+        [id, ...who]
       );
     });
     return existing;
