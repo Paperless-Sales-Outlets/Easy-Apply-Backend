@@ -6,6 +6,13 @@ import NewConnectionDraft, {
 } from '../models/NewConnectionDraft.js';
 import { uploadBuffer, getSignedFileUrl, deleteFile } from '../services/storageService.js';
 import { deleteDraftPhotoFiles } from '../services/draftExpiryService.js';
+import {
+  NIC_VERIFICATION_KEY,
+  NIC_VERIFICATION_ERROR_CODE,
+  NIC_VERIFICATION_ERROR_MESSAGE,
+  hasVerifiedNic,
+  sanitizeDraftFormData,
+} from '../utils/nicVerification.js';
 
 const MAX_STEP_INDEX = 5;
 const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
@@ -78,7 +85,11 @@ export const getDraft = async (req, res, next) => {
       });
     }
 
-    const formData = { ...draft.formData };
+    const formData = {
+      ...draft.formData,
+      nicVerified: hasVerifiedNic(draft),
+    };
+    delete formData[NIC_VERIFICATION_KEY];
     PHOTO_FIELDS.forEach((field) => {
       const photo = draft.photos?.[field];
       if (photo?.ref || photo?.url) {
@@ -114,9 +125,9 @@ export const saveDraft = async (req, res, next) => {
 
   try {
     const phone = req.draftPhone;
+    const existing = await loadActiveDraft(phone);
 
-    const cleanForm = { ...formData };
-    PHOTO_FIELDS.forEach((field) => delete cleanForm[field]);
+    const cleanForm = sanitizeDraftFormData(formData, existing, PHOTO_FIELDS);
 
     const safeStep = Math.min(Math.max(Number.parseInt(stepIndex, 10) || 0, 0), MAX_STEP_INDEX);
 
@@ -153,10 +164,23 @@ export const saveDraftPhoto = async (req, res, next) => {
   const phone = req.draftPhone;
 
   try {
-    const existing = await loadActiveDraft(phone);
+    let existing;
+    try {
+      existing = await loadActiveDraft(phone);
+    } catch {
+      return dbUnavailable(res, next);
+    }
 
     if (!existing && !image) {
       return res.status(200).json({ success: true, draft: null, serverTime: new Date() });
+    }
+
+    if (image && !hasVerifiedNic(existing)) {
+      return res.status(403).json({
+        success: false,
+        code: NIC_VERIFICATION_ERROR_CODE,
+        message: NIC_VERIFICATION_ERROR_MESSAGE,
+      });
     }
 
     const photos = { ...(existing?.photos || {}) };
