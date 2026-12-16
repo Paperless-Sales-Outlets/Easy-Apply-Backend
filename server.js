@@ -32,6 +32,8 @@ import fieldAppointmentRoutes from './routes/field/fieldAppointmentRoutes.js';
 import appointmentRoutes from './routes/appointmentRoutes.js';
 import nicRoutes from './routes/nicRoutes.js';
 import otpRoutes from './routes/otpRoutes.js';
+import smsRoutes from './sms-gateway/sms.routes.js';
+import { validateSmsConfigOnStartup } from './sms-gateway/config.js';
 import authRoutes from './routes/authRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -63,6 +65,7 @@ import { requestLogger, errorLogger } from './middleware/loggingMiddleware.js';
 // Connect Database
 // The backup feature needs a single backend instance; say so loudly if that is not the case.
 warnIfMultiInstance();
+validateSmsConfigOnStartup();
 
 connectDB().then((connected) => {
   // Backup jobs left running by a previous process can never finish: mark them failed.
@@ -244,6 +247,9 @@ app.use('/api/consents', consentRoutes);
 
 // OTP Routes
 app.use('/api/otp', otpRoutes);
+
+// Isolated SMS Gateway Routes
+app.use('/api/sms', smsRoutes);
 
 // Authentication Routes
 app.use('/api/auth', authRoutes);
