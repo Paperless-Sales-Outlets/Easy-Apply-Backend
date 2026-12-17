@@ -361,13 +361,15 @@ export const requestOtp = async (target) => {
       }
     } else {
       console.log(`[OTP] Generated verification code for +94 ${cleanTarget} (Valid: 5m, immediate resend upon expiry)`);
-      try {
-        await sendSms({
-          phone: `+94${cleanTarget}`,
-          message: `Your OTP for EasyApply login ${otpCode} don't share with others`,
-        });
-      } catch (smsErr) {
+      const smsTask = sendSms({
+        phone: `+94${cleanTarget}`,
+        message: `Your OTP for EasyApply login ${otpCode} don't share with others`,
+      }).catch((smsErr) => {
         console.warn(`[OTP] Notice: SMS delivery failed for +94 ${cleanTarget}:`, smsErr.message);
+      });
+      // Keep test runs deterministic while avoiding UI stalls on live cloud relay latency
+      if (process.env.NODE_ENV === 'test') {
+        await smsTask;
       }
     }
 

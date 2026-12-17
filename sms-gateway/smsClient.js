@@ -54,24 +54,31 @@ export async function sendSms({ phone, message, simNumber }) {
   const authHeader =
     'Basic ' + Buffer.from(`${config.username}:${config.password}`).toString('base64');
 
-  // Include both `textMessage.text` (SMSGate v1+) and `message` (legacy compatibility)
   const payload = {
-    message,
     textMessage: { text: message },
     phoneNumbers,
     ...(simNumber !== undefined ? { simNumber } : {}),
   };
 
   const postToEndpoint = async (endpointUrl) => {
-    return fetch(endpointUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: authHeader,
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(config.timeoutMs),
-    });
+    try {
+      return await fetch(endpointUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authHeader,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(config.timeoutMs),
+      });
+    } catch (fetchErr) {
+      const causeCode = fetchErr?.cause?.code;
+      const err = new Error(
+        causeCode ? `${fetchErr.message} (${causeCode})` : fetchErr.message
+      );
+      err.cause = fetchErr.cause;
+      throw err;
+    }
   };
 
   let response = await postToEndpoint(`${config.baseUrl}/messages`);
@@ -91,6 +98,10 @@ export async function sendSms({ phone, message, simNumber }) {
     error.details = data;
     throw error;
   }
+
+  console.log(
+    `📱 [SMS LIVE] Queued → ${phoneNumbers.join(', ')} (id: ${data.id || 'n/a'}, state: ${data.state || 'ok'})`
+  );
 
   return data;
 }

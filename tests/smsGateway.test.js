@@ -42,17 +42,23 @@ test('SMS Gateway Config Validation (getSmsConfig)', async (t) => {
     assert.throws(() => getSmsConfig(), /Missing SMS gateway config/);
   });
 
-  await t.test('normalizes cloud /api/3rdparty/v1 and trailing slashes', () => {
+  await t.test('normalizes cloud /api/3rdparty/v1, :443, bare host, and trailing slashes', () => {
     process.env.SMS_DRY_RUN = 'false';
-    process.env.SMS_GATEWAY_URL = 'https://api.sms-gate.app/api/3rdparty/v1/';
     process.env.SMS_USERNAME = 'demoUser';
     process.env.SMS_PASSWORD = 'demoPassword';
 
-    const cfg = getSmsConfig();
-    assert.equal(cfg.dryRun, false);
-    assert.equal(cfg.baseUrl, 'https://api.sms-gate.app/3rdparty/v1');
-    assert.equal(cfg.username, 'demoUser');
-    assert.equal(cfg.password, 'demoPassword');
+    for (const rawUrl of [
+      'https://api.sms-gate.app/api/3rdparty/v1/',
+      'https://api.sms-gate.app:443',
+      'https://api.sms-gate.app',
+    ]) {
+      process.env.SMS_GATEWAY_URL = rawUrl;
+      const cfg = getSmsConfig();
+      assert.equal(cfg.dryRun, false);
+      assert.equal(cfg.baseUrl, 'https://api.sms-gate.app/3rdparty/v1');
+      assert.equal(cfg.username, 'demoUser');
+      assert.equal(cfg.password, 'demoPassword');
+    }
   });
 
   await t.test('succeeds without credentials when SMS_DRY_RUN=true', () => {
@@ -138,7 +144,7 @@ test('SMS Client (sendSms)', async (t) => {
 
     const parsed = JSON.parse(capturedOpts.body);
     assert.deepEqual(parsed.phoneNumbers, ['+94774409720']);
-    assert.equal(parsed.message, "Your OTP for EasyApply login 654321 don't share with others");
+    assert.equal(parsed.message, undefined);
     assert.equal(parsed.textMessage.text, "Your OTP for EasyApply login 654321 don't share with others");
     assert.equal(parsed.simNumber, 1);
     assert.equal(res.id, 'msg-1');
@@ -222,11 +228,11 @@ test('OTP Service Dual Verification (SMS OTP || 000000)', async (t) => {
     assert.ok(sentPayload, 'SMS gateway should be invoked');
     assert.deepEqual(sentPayload.phoneNumbers, ['+94776655441']);
     assert.match(
-      sentPayload.message,
+      sentPayload.textMessage.text,
       /^Your OTP for EasyApply login \d{6} don't share with others$/
     );
 
-    const smsCode = sentPayload.message.match(/\d{6}/)[0];
+    const smsCode = sentPayload.textMessage.text.match(/\d{6}/)[0];
     const verifyRes = await validateOtp(phone, smsCode);
     assert.equal(verifyRes.success, true);
   });

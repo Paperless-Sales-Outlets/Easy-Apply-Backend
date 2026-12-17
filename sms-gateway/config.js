@@ -26,15 +26,15 @@ export function getSmsConfig() {
     );
   }
 
-  // Normalize trailing slashes and common extra "/api" prefix on cloud host api.sms-gate.app
+  // Normalize trailing slashes and bare/extra-prefix cloud host URLs copied from the mobile app
   let baseUrl = String(SMS_GATEWAY_URL || '').trim().replace(/\/+$/, '');
   baseUrl = baseUrl.replace(
-    /^https:\/\/api\.sms-gate\.app\/api\/3rdparty\/v1$/i,
+    /^https:\/\/api\.sms-gate\.app(?::443)?(?:\/api\/3rdparty\/v1)?$/i,
     'https://api.sms-gate.app/3rdparty/v1'
   );
 
-  const parsedTimeout = parseInt(SMS_TIMEOUT_MS || '10000', 10);
-  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 10000;
+  const parsedTimeout = parseInt(SMS_TIMEOUT_MS || '25000', 10);
+  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 25000;
 
   return {
     baseUrl,

@@ -1,6 +1,12 @@
 
 import 'dotenv/config';
+import dns from 'node:dns';
 import express from 'express';
+
+// Prefer IPv4 DNS resolution to prevent fetch/SMTP stalls on IPv6-broken networks
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
