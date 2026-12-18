@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import Otp from '../models/Otp.js';
 import OtpLockout from '../models/OtpLockout.js';
 import { sendOtpEmail } from './emailService.js';
+import { sendSms } from '../sms-gateway/smsClient.js';
 
 export const OTP_EXPIRY_MS = 5 * 60 * 1000; // Exactly 5 minutes validity (300 seconds)
 export const MAX_FAILED_ATTEMPTS = 3; // Maximum 3 incorrect OTP verification attempts
@@ -360,6 +361,16 @@ export const requestOtp = async (target) => {
       }
     } else {
       console.log(`[OTP] Generated verification code for +94 ${cleanTarget} (Valid: 5m, immediate resend upon expiry)`);
+      const smsTask = sendSms({
+        phone: `+94${cleanTarget}`,
+        message: `Your OTP for EasyApply login ${otpCode} don't share with others`,
+      }).catch((smsErr) => {
+        console.warn(`[OTP] Notice: SMS delivery failed for +94 ${cleanTarget}:`, smsErr.message);
+      });
+      // Keep test runs deterministic while avoiding UI stalls on live cloud relay latency
+      if (process.env.NODE_ENV === 'test') {
+        await smsTask;
+      }
     }
 
     return {
