@@ -429,7 +429,7 @@ export const validateOtp = async (target, inputOtp) => {
     ? new Date(record.expiresAt).getTime()
     : new Date(record.createdAt).getTime() + OTP_EXPIRY_MS;
 
-  if (now > expiresAtMs) {
+  if (now >= expiresAtMs) {
     if (isDbConnected()) {
       await Otp.deleteMany(buildTargetQuery(cleanTarget));
     } else {

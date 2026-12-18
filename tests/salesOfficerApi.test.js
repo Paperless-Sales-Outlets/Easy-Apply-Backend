@@ -1,3 +1,6 @@
+process.env.NODE_ENV = 'test';
+
+import http from 'node:http';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
@@ -6,8 +9,8 @@ import User from '../models/User.js';
 import Application from '../models/Application.js';
 
 describe('Sales Officer HTTP Endpoints Integration Test Suite', () => {
-  const PORT = process.env.PORT || 5050;
-  const BASE_URL = `http://127.0.0.1:${PORT}`;
+  let httpServer = null;
+  let BASE_URL = '';
 
   let adminToken = '';
   let officerToken = '';
@@ -17,7 +20,14 @@ describe('Sales Officer HTTP Endpoints Integration Test Suite', () => {
   const createdAppIds = [];
 
   before(async () => {
-    await connectDB();
+    const [{ default: app }] = await Promise.all([
+      import('../server.js'),
+      connectDB(),
+    ]);
+
+    httpServer = http.createServer(app);
+    await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+    BASE_URL = `http://127.0.0.1:${httpServer.address().port}`;
 
     // Find or create admin user for test token
     adminUser = await User.findOne({ role: 'Admin' });
@@ -42,6 +52,9 @@ describe('Sales Officer HTTP Endpoints Integration Test Suite', () => {
   after(async () => {
     if (createdAppIds.length > 0) {
       await Application.deleteMany({ _id: { $in: createdAppIds } });
+    }
+    if (httpServer) {
+      await new Promise((resolve) => httpServer.close(resolve));
     }
     await pool.end();
   });

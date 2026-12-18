@@ -240,6 +240,44 @@ test('Mobile OTP Flow Security Rules', async (t) => {
       assert.equal(r.reason.status, 429);
     }
   });
+
+  await t.test('8. Expired Mobile OTP at exact boundary rejects old code and freshly requested OTP verifies successfully', async () => {
+    const boundaryPhone = '0778889900';
+    const cleanBoundary = normalizePhone(boundaryPhone);
+    inMemoryOtpStore.delete(cleanBoundary);
+    inMemoryLockoutStore.delete(cleanBoundary);
+
+    await requestOtp(boundaryPhone);
+    const firstRecord = inMemoryOtpStore.get(cleanBoundary);
+    assert.ok(firstRecord?.otp);
+    const oldOtp = firstRecord.otp;
+
+    // Force exact expiration boundary (now >= expiresAtMs)
+    const originalDateNow = Date.now;
+    const exactExpiry = firstRecord.expiresAt;
+    Date.now = () => exactExpiry;
+    try {
+      await assert.rejects(
+        () => validateOtp(boundaryPhone, oldOtp),
+        (err) => err.code === 'OTP_EXPIRED'
+      );
+
+      // Immediately request a new OTP
+      const resendRes = await requestOtp(boundaryPhone);
+      assert.equal(resendRes.success, true);
+      assert.equal(resendRes.expiresIn, 300);
+
+      const newRecord = inMemoryOtpStore.get(cleanBoundary);
+      assert.ok(newRecord?.otp);
+
+      const verifyRes = await validateOtp(boundaryPhone, newRecord.otp);
+      assert.equal(verifyRes.success, true);
+    } finally {
+      Date.now = originalDateNow;
+      inMemoryOtpStore.delete(cleanBoundary);
+      inMemoryLockoutStore.delete(cleanBoundary);
+    }
+  });
 });
 
 test('Email OTP Flow Security Rules (Identical to Mobile)', async (t) => {
@@ -453,6 +491,43 @@ test('Email OTP Flow Security Rules (Identical to Mobile)', async (t) => {
     for (const r of results) {
       assert.equal(r.status, 'rejected');
       assert.equal(r.reason.status, 429);
+    }
+  });
+
+  await t.test('8. Expired Email OTP at exact boundary rejects old code and freshly requested OTP verifies successfully', async () => {
+    const boundaryEmail = 'boundary.user@slt.lk';
+    inMemoryOtpStore.delete(boundaryEmail);
+    inMemoryLockoutStore.delete(boundaryEmail);
+
+    await requestOtp(boundaryEmail);
+    const firstRecord = inMemoryOtpStore.get(boundaryEmail);
+    assert.ok(firstRecord?.otp);
+    const oldOtp = firstRecord.otp;
+
+    // Force exact expiration boundary (now >= expiresAtMs)
+    const originalDateNow = Date.now;
+    const exactExpiry = firstRecord.expiresAt;
+    Date.now = () => exactExpiry;
+    try {
+      await assert.rejects(
+        () => validateOtp(boundaryEmail, oldOtp),
+        (err) => err.code === 'OTP_EXPIRED'
+      );
+
+      // Immediately request a new Email OTP
+      const resendRes = await requestOtp(boundaryEmail);
+      assert.equal(resendRes.success, true);
+      assert.equal(resendRes.expiresIn, 300);
+
+      const newRecord = inMemoryOtpStore.get(boundaryEmail);
+      assert.ok(newRecord?.otp);
+
+      const verifyRes = await validateOtp(boundaryEmail, newRecord.otp);
+      assert.equal(verifyRes.success, true);
+    } finally {
+      Date.now = originalDateNow;
+      inMemoryOtpStore.delete(boundaryEmail);
+      inMemoryLockoutStore.delete(boundaryEmail);
     }
   });
 });
