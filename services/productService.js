@@ -152,6 +152,8 @@ export const fetchLiveProductHubTemplates = async () => {
         category = 'Voice';
       } else if (contextStr.includes('lte') || contextStr.includes('4g')) {
         category = 'LTE Broadband';
+      } else if (contextStr.includes('adsl')) {
+        category = 'ADSL Broadband';
       } else if (contextStr.includes('fibre') || contextStr.includes('fiber') || contextStr.includes('broadband')) {
         category = 'Fibre Broadband';
       } else if (parentCategory) {
@@ -217,7 +219,7 @@ export const fetchLiveProductHubTemplates = async () => {
       const img = rawImg && rawImg.startsWith('/') ? `https://dpdlab1.slt.lk:703${rawImg}` : rawImg;
 
       // Description & Features
-      const description = t.description || dataObj.description || `${name} by SLTMobitel. High-speed connectivity & digital entertainment.`;
+      const description = t.description || dataObj.description || '';
 
       const features = [];
       if (t.features && typeof t.features === 'object' && !Array.isArray(t.features)) {
@@ -263,6 +265,7 @@ export const fetchLiveProductHubTemplates = async () => {
         image: img,
         bannerUrl: img,
         features: [...new Set(features)].slice(0, 5),
+        categoryPath: Array.isArray(t.categoryPath) ? t.categoryPath : [],
         tmfOffering: t['@type'] === 'ProductOffering' ? t : undefined,
       };
     };
@@ -354,7 +357,8 @@ export const getAllProducts = async (options = {}) => {
   if (liveHubProducts && liveHubProducts.length > 0) {
     const validLive = liveHubProducts.filter(
       // Hub offerings don't carry prices yet, so don't require one; drafts are dropped by status below.
-      (p) => !p.name?.toLowerCase().includes('test')
+      // Customer Equipment (ONTs, set-top boxes) ships with a connection; it isn't a package.
+      (p) => !p.name?.toLowerCase().includes('test') && !p.categoryPath?.includes('Customer Equipment')
     );
     candidateProducts.push(...validLive);
   }
@@ -386,8 +390,19 @@ export const getAllProducts = async (options = {}) => {
     const startIndex = (page - 1) * limit;
     const paginated = filtered.slice(startIndex, startIndex + Number(limit));
 
+    // The list endpoint has no specs; card bullets come from each offering's hub fixed fields
+    // (details are cached 10 min). Provider/country/currency/hotline are the same on every product.
+    const GENERIC_FIELDS = ['Service Provider', 'Country', 'Currency', 'Support Hotline'];
+    const withSpecs = await Promise.all(paginated.map(async (p) => {
+      const details = await fetchProductDetailsFromHub(p.id);
+      const specs = (details?.product?.fixedFields || [])
+        .filter((f) => f?.name && f.value && !GENERIC_FIELDS.includes(f.name))
+        .map((f) => `${f.name}: ${f.value}`);
+      return specs.length > 0 ? { ...p, features: specs } : p;
+    }));
+
     return {
-      products: paginated,
+      products: withSpecs,
       source: liveHubProducts && liveHubProducts.length > 0 ? 'LIVE_PRODUCT_HUB' : 'LOCAL_DATABASE',
       hubUrl,
       pagination: {
@@ -530,7 +545,7 @@ export const checkProductAvailability = async (productId) => {
   // 3. Fallback: Search all live Product Hub offerings
   if (!product && productId) {
     try {
-      const hubProducts = await fetchProductsFromHub();
+      const hubProducts = await fetchLiveProductHubTemplates();
       if (Array.isArray(hubProducts)) {
         product = hubProducts.find(
           (p) =>
