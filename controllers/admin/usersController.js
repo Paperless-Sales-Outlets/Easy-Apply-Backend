@@ -221,8 +221,8 @@ export const updateAdminUser = async (req, res, next) => {
     }
 
     await user.save();
-    // A new password ends every existing session for this account.
-    if (password) await RefreshToken.deleteMany({ userId: user._id });
+    // A new password or deactivation ends every existing session for this account.
+    if (password || isActive === false) await RefreshToken.deleteMany({ userId: user._id });
     await recordAudit({
       req,
       action: 'UPDATE',
@@ -260,6 +260,7 @@ export const deleteAdminUser = async (req, res, next) => {
     }
 
     await User.findByIdAndDelete(id, deleterOf(req.user));
+    await RefreshToken.deleteMany({ userId: user._id });
     await recordAudit({
       req,
       action: 'DELETE',

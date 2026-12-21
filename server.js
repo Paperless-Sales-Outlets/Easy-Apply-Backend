@@ -16,6 +16,7 @@ import fs from 'fs';
 import connectDB, { isDbConnected } from './config/db.js';
 import { startKycAutoReviewScheduler } from './services/kycAutoReviewService.js';
 import { startDraftExpiryScheduler } from './services/draftExpiryService.js';
+import { startRefreshTokenCleanupScheduler } from './services/refreshTokenCleanupService.js';
 
 import applicationRoutes from './routes/applicationRoutes.js';
 import adminApplicationRoutes from './routes/admin/applicationRoutes.js';
@@ -87,6 +88,9 @@ if (process.env.NODE_ENV !== 'test') {
   // Unfinished New Connection applications: hide them from the customer
   // after 30 days (kept in the database, marked expired). Checked hourly.
   startDraftExpiryScheduler();
+
+  // Hourly removal of expired refresh tokens (set REFRESH_TOKEN_CLEANUP=off to disable)
+  startRefreshTokenCleanupScheduler();
 }
 
 

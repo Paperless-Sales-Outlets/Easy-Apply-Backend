@@ -536,7 +536,8 @@ export const otpLogin = async (req, res, next) => {
 export const refresh = async (req, res, next) => {
   const { refreshToken } = req.body;
 
-  if (!refreshToken) {
+  // Must be a plain string: an object would be read as a query operator.
+  if (!refreshToken || typeof refreshToken !== 'string') {
     res.status(400);
     return next(new Error('Refresh token is required'));
   }
@@ -574,10 +575,14 @@ export const refresh = async (req, res, next) => {
       success: true,
       accessToken: newAccessToken,
     });
-  } catch {
-    // If token verify fails (expired, signature mismatch etc.)
-    res.status(401);
-    return next(new Error('Invalid refresh token'));
+  } catch (error) {
+    // Expired or bad signature: the session is over. Anything else (database
+    // trouble) is a server error and must not be reported as a bad token.
+    if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError) {
+      res.status(401);
+      return next(new Error('Invalid refresh token'));
+    }
+    return next(error);
   }
 };
 
@@ -587,7 +592,8 @@ export const refresh = async (req, res, next) => {
 export const logout = async (req, res, next) => {
   const { refreshToken } = req.body;
 
-  if (!refreshToken) {
+  // Must be a plain string: an object here would delete other people's sessions.
+  if (!refreshToken || typeof refreshToken !== 'string') {
     res.status(400);
     return next(new Error('Refresh token is required'));
   }
