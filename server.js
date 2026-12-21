@@ -1,6 +1,12 @@
 
 import 'dotenv/config';
+import dns from 'node:dns';
 import express from 'express';
+
+// Prefer IPv4 DNS resolution to prevent fetch/SMTP stalls on IPv6-broken networks
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -32,6 +38,8 @@ import fieldAppointmentRoutes from './routes/field/fieldAppointmentRoutes.js';
 import appointmentRoutes from './routes/appointmentRoutes.js';
 import nicRoutes from './routes/nicRoutes.js';
 import otpRoutes from './routes/otpRoutes.js';
+import smsRoutes from './sms-gateway/sms.routes.js';
+import { validateSmsConfigOnStartup } from './sms-gateway/config.js';
 import authRoutes from './routes/authRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -60,23 +68,26 @@ import { failInterruptedJobs } from './services/backup/backupRepository.js';
 import { warnIfMultiInstance } from './services/backup/instanceGuard.js';
 import { requestLogger, errorLogger } from './middleware/loggingMiddleware.js';
 
-// Connect Database
-// The backup feature needs a single backend instance; say so loudly if that is not the case.
-warnIfMultiInstance();
+// Connect Database & startup hooks (skipped when imported by tests under NODE_ENV=test)
+if (process.env.NODE_ENV !== 'test') {
+  // The backup feature needs a single backend instance; say so loudly if that is not the case.
+  warnIfMultiInstance();
+  validateSmsConfigOnStartup();
 
-connectDB().then((connected) => {
-  // Backup jobs left running by a previous process can never finish: mark them failed.
-  if (connected) {
-    failInterruptedJobs().catch((err) => console.warn('Backup job recovery skipped:', err.message));
-  }
-});
+  connectDB().then((connected) => {
+    // Backup jobs left running by a previous process can never finish: mark them failed.
+    if (connected) {
+      failInterruptedJobs().catch((err) => console.warn('Backup job recovery skipped:', err.message));
+    }
+  });
 
-// Automated KYC review (set KYC_AUTO_REVIEW=off to disable)
-startKycAutoReviewScheduler();
+  // Automated KYC review (set KYC_AUTO_REVIEW=off to disable)
+  startKycAutoReviewScheduler();
 
-// Unfinished New Connection applications: hide them from the customer
-// after 30 days (kept in the database, marked expired). Checked hourly.
-startDraftExpiryScheduler();
+  // Unfinished New Connection applications: hide them from the customer
+  // after 30 days (kept in the database, marked expired). Checked hourly.
+  startDraftExpiryScheduler();
+}
 
 
 const app = express();
@@ -245,6 +256,9 @@ app.use('/api/consents', consentRoutes);
 // OTP Routes
 app.use('/api/otp', otpRoutes);
 
+// Isolated SMS Gateway Routes
+app.use('/api/sms', smsRoutes);
+
 // Authentication Routes
 app.use('/api/auth', authRoutes);
 
@@ -378,34 +392,36 @@ app.use(errorHandler);
 // Port 5050 avoids potential macOS port 5000 conflicts.
 const PORT = process.env.PORT || 5050;
 
-const server = app.listen(
-  PORT,
-  '0.0.0.0',
-  () => {
-    console.log(
-      `Server running in ${
-        process.env.NODE_ENV || 'development'
-      } mode on port ${PORT}`
+let server = null;
+if (process.env.NODE_ENV !== 'test') {
+  server = app.listen(
+    PORT,
+    '0.0.0.0',
+    () => {
+      console.log(
+        `Server running in ${process.env.NODE_ENV || 'development'
+        } mode on port ${PORT}`
+      );
+    }
+  );
+
+  // Load the local OCR model now (unless Gemini-only) so the first NIC scan isn't slow
+  // and a missing model download shows up in the logs at startup, not mid-request.
+  if (getEngineMode() !== 'gemini') {
+    getPaddleOcrInstance().catch((err) =>
+      console.error('[PaddleOCR] Warm-up failed; NIC scans will retry on demand:', err.message)
     );
   }
-);
 
-// Load the local OCR model now (unless Gemini-only) so the first NIC scan isn't slow
-// and a missing model download shows up in the logs at startup, not mid-request.
-if (process.env.NODE_ENV !== 'test' && getEngineMode() !== 'gemini') {
-  getPaddleOcrInstance().catch((err) =>
-    console.error('[PaddleOCR] Warm-up failed; NIC scans will retry on demand:', err.message)
-  );
+  // Handle Unhandled Promise Rejections
+  process.on('unhandledRejection', (err) => {
+    console.log(
+      `Unhandled Rejection Error: ${err.message}`
+    );
+
+    server.close(() => process.exit(1));
+  });
 }
-
-// Handle Unhandled Promise Rejections
-process.on('unhandledRejection', (err) => {
-  console.log(
-    `Unhandled Rejection Error: ${err.message}`
-  );
-
-  server.close(() => process.exit(1));
-});
 
 export { app, server };
 export default app;

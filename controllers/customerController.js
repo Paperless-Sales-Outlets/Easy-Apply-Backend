@@ -1,8 +1,16 @@
 import Connection from '../models/Connection.js';
 import Customer from '../models/Customer.js';
+import NewConnectionDraft, { DRAFT_STATUS } from '../models/NewConnectionDraft.js';
 import { publicCustomer, storeIdentityImage } from './authController.js';
 import { isDbConnected } from '../config/db.js';
 import Application from '../models/Application.js';
+import {
+  NIC_VERIFICATION_ERROR_CODE,
+  NIC_VERIFICATION_ERROR_MESSAGE,
+  extractVerifiedDraftPhone,
+  hasVerifiedNic,
+  recordServerNicVerification,
+} from '../utils/nicVerification.js';
 
 /**
  * Extract selected package name(s) from an Application's formData,
@@ -264,6 +272,7 @@ export const syncCustomerOcr = async (req, res, next) => {
     nicFront,
     nicBack,
     facePhoto,
+    signature,
   } = req.body;
 
   const phoneStr = phone || req.user?.phone || req.customer?.phone;
@@ -278,6 +287,52 @@ export const syncCustomerOcr = async (req, res, next) => {
   const last9 = digitsOnly.slice(-9);
   const cleanNic = nic ? String(nic).trim().toUpperCase() : '';
   const cleanEmail = email && typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : undefined;
+
+  const hasUploadValue = (val) => Boolean(typeof val === 'string' ? val.trim() : val);
+  const hasKycImageUpload =
+    hasUploadValue(nicFront) ||
+    hasUploadValue(nicBack) ||
+    hasUploadValue(facePhoto) ||
+    hasUploadValue(signature);
+
+  // Enforce server-side NIC verification before accepting KYC document images; fail closed on DB unavailability
+  if (hasKycImageUpload) {
+    if (!isDbConnected()) {
+      return res.status(503).json({
+        success: false,
+        code: 'DB_UNAVAILABLE',
+        message: 'Draft verification storage is temporarily unavailable',
+      });
+    }
+
+    const sessionPhone = extractVerifiedDraftPhone(req);
+    if (!sessionPhone) {
+      return res.status(403).json({
+        success: false,
+        code: NIC_VERIFICATION_ERROR_CODE,
+        message: NIC_VERIFICATION_ERROR_MESSAGE,
+      });
+    }
+
+    let activeDraft;
+    try {
+      activeDraft = await NewConnectionDraft.findOne({ phone: sessionPhone, status: DRAFT_STATUS.ACTIVE });
+    } catch {
+      return res.status(503).json({
+        success: false,
+        code: 'DB_UNAVAILABLE',
+        message: 'Draft verification storage is temporarily unavailable',
+      });
+    }
+
+    if (!hasVerifiedNic(activeDraft, cleanNic || null)) {
+      return res.status(403).json({
+        success: false,
+        code: NIC_VERIFICATION_ERROR_CODE,
+        message: NIC_VERIFICATION_ERROR_MESSAGE,
+      });
+    }
+  }
 
   try {
     const query = [];
@@ -376,6 +431,17 @@ export const syncCustomerOcr = async (req, res, next) => {
   }
 };
 
+const persistVerifiedNicForSession = async (req, cleanNic, customerFound) => {
+  if (!cleanNic || !isDbConnected()) return;
+  const sessionPhone = extractVerifiedDraftPhone(req);
+  if (!sessionPhone) return;
+  try {
+    await recordServerNicVerification({ phone: sessionPhone, nic: cleanNic, customerFound });
+  } catch (err) {
+    console.warn('NIC verification draft persistence notice:', err.message);
+  }
+};
+
 // @desc    Get customer profile by phone number or NIC
 // @route   GET /api/customers/profile
 // @access  Public
@@ -414,6 +480,7 @@ export const getCustomerProfile = async (req, res, next) => {
     // 1. Search Customer model first (contains real OCR parsed data)
     const customer = await Customer.findOne({ $or: query });
     if (customer) {
+      await persistVerifiedNicForSession(req, cleanNic, true);
       return res.status(200).json({
         success: true,
         customer: publicCustomer(customer),
@@ -442,6 +509,7 @@ export const getCustomerProfile = async (req, res, next) => {
       const conn = await Connection.findOne({ $or: connQuery });
 
       if (conn) {
+        await persistVerifiedNicForSession(req, cleanNic, true);
         return res.status(200).json({
           success: true,
           customer: {
@@ -468,6 +536,7 @@ export const getCustomerProfile = async (req, res, next) => {
       }
     }
 
+    await persistVerifiedNicForSession(req, cleanNic, false);
     return res.status(404).json({
       success: false,
       message: 'Customer profile not found',

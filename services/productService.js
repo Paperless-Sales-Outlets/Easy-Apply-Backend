@@ -72,20 +72,19 @@ export const getProductHubToken = async (forceRefresh = false) => {
  */
 export const fetchLiveProductHubTemplates = async () => {
   dotenv.config({ override: true });
-  const hubUrl = process.env.PRODUCT_HUB_URL || process.env.REACT_APP_PRODUCT_HUB_URL || 'https://dpdlab1.slt.lk:703/api/templates';
+  const hubUrl = process.env.PRODUCT_HUB_URL || process.env.REACT_APP_PRODUCT_HUB_URL || 'https://dpdlab1.slt.lk:703/public-api/v1/products';
 
   if (!hubUrl) return null;
 
-  let token = await getProductHubToken();
+  let token = hubUrl.includes('/public-api/') ? null : await getProductHubToken();
   const startTime = Date.now();
   console.log(`\x1b[36m[Product Hub API]\x1b[0m Connecting to: \x1b[33m${hubUrl}\x1b[0m ...`);
 
   try {
+    const headers = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
     let res = await fetch(hubUrl, {
-      headers: {
-        'Authorization': token ? `Bearer ${token}` : '',
-        'Accept': 'application/json',
-      },
+      headers,
       signal: AbortSignal.timeout(6000),
     });
 
@@ -185,12 +184,22 @@ export const fetchLiveProductHubTemplates = async () => {
       const speedMatch = speedStr ? speedStr : name.match(/(\d+)\s*(?:mbps|gbps)/i)?.[0];
       const speed = speedMatch ? (speedMatch.includes('Mbps') || speedMatch.includes('Gbps') ? speedMatch : `${speedMatch} Mbps`) : (category === 'PEO TV' ? 'HD TV' : category === 'Voice' ? 'Voice' : null);
 
-      // Default high quality SLT category visuals
-      let defaultImg = 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?w=800&auto=format&fit=crop&q=80';
-      if (category === 'PEO TV') defaultImg = 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?w=800&auto=format&fit=crop&q=80';
-      else if (category === 'Voice') defaultImg = 'https://images.unsplash.com/photo-1534536281715-e28d76689b4d?w=800&auto=format&fit=crop&q=80';
-
-      const img = fv['Image']?.url || fv['Image 2']?.url || t.image || dataObj.image || defaultImg;
+      // Resolve Product Info Hub image (direct image, productImages, or Image-typed fieldValues)
+      const fvImageEntry = Object.values(fv).find(
+        (v) => v && typeof v === 'object' && v.url && (v.kind === 'Image' || String(v.mimeType || '').startsWith('image/'))
+      );
+      const rawImg =
+        t.image ||
+        dataObj.image ||
+        t.bannerUrl ||
+        t.imageUrl ||
+        t.productImages?.[0]?.url ||
+        (typeof t.productImages?.[0] === 'string' ? t.productImages[0] : '') ||
+        fv['Image']?.url ||
+        fv['Image 2']?.url ||
+        fvImageEntry?.url ||
+        '';
+      const img = rawImg && rawImg.startsWith('/') ? `https://dpdlab1.slt.lk:703${rawImg}` : rawImg;
 
       // Description & Features
       const description = t.description || dataObj.description || `${name} by SLTMobitel. High-speed connectivity & digital entertainment.`;
@@ -236,6 +245,7 @@ export const fetchLiveProductHubTemplates = async () => {
         popular: price > 3500 || name.toLowerCase().includes('gold') || name.toLowerCase().includes('family'),
         status: t.lifecycleStatus?.toLowerCase() === 'retired' ? 'inactive' : 'active',
         image: img,
+        bannerUrl: img,
         features: [...new Set(features)].slice(0, 5),
         tmfOffering: t['@type'] === 'ProductOffering' ? t : undefined,
       };
@@ -319,7 +329,7 @@ export const getAllProducts = async (options = {}) => {
     maxPrice,
   } = options;
 
-  const hubUrl = process.env.PRODUCT_HUB_URL || process.env.REACT_APP_PRODUCT_HUB_URL || 'https://dpdlab1.slt.lk:703/api/templates';
+  const hubUrl = process.env.PRODUCT_HUB_URL || process.env.REACT_APP_PRODUCT_HUB_URL || 'https://dpdlab1.slt.lk:703/public-api/v1/products';
 
   // 1. Fetch live templates strictly from Product Hub API
   const liveHubProducts = await fetchLiveProductHubTemplates();
