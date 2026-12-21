@@ -1,5 +1,5 @@
 import Product from '../models/Product.js';
-import { demoProducts, seedProducts } from '../seedProducts.js';
+import { demoProducts } from '../seedProducts.js';
 import dotenv from 'dotenv';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -141,7 +141,7 @@ export const fetchLiveProductHubTemplates = async () => {
 
       const name = t.productName || t.name || dataObj.productName || 'SLT Package';
       const rawPrice = t.monthlyPrice || t.price || dataObj.monthlyPrice || dataObj.price || fv['Monthly Rental'] || fv['Package Monthly Rental'] || attr['Monthly Rental'] || attr.price;
-      let price = Number(rawPrice) || 0;
+      const price = Number(rawPrice) || 0;
 
       // Category detection with parent hierarchy awareness
       const contextStr = `${parentCategory || ''} ${t.category || ''} ${dataObj.category || ''} ${name}`.toLowerCase();
@@ -158,18 +158,6 @@ export const fetchLiveProductHubTemplates = async () => {
         category = 'Fibre Broadband';
       } else if (parentCategory) {
         category = parentCategory;
-      }
-
-      // Fallback tariff pricing for PEO TV if price was 0 or unassigned
-      if (price === 0 && category === 'PEO TV') {
-        const lowerName = name.toLowerCase();
-        if (lowerName.includes('silver plus')) price = 1375;
-        else if (lowerName.includes('silver')) price = 1125;
-        else if (lowerName.includes('family')) price = 1625;
-        else if (lowerName.includes('entertainment')) price = 1875;
-        else if (lowerName.includes('gold')) price = 2100;
-        else if (lowerName.includes('titanium')) price = 3890;
-        else if (lowerName.includes('starter') || lowerName.includes('basic')) price = 1490;
       }
 
       // Resolve installation fee: check child node first, then inherit from parent, fallback to 0 (free)
@@ -260,8 +248,8 @@ export const fetchLiveProductHubTemplates = async () => {
         installationFee,
         availableQuantity: 999,
         popular: price > 3500 || name.toLowerCase().includes('gold') || name.toLowerCase().includes('family'),
-        // Hub marks drafts/QA entries "InDesign"; only Active/Launched offerings are sellable.
-        status: ['active', 'launched'].includes(String(t.productStatus || t.lifecycleStatus || 'active').toLowerCase()) ? 'active' : 'inactive',
+        // Only hub items marked Active are listed; "InDesign" ones are drafts.
+        status: String(t.productStatus || t.lifecycleStatus || '').toLowerCase() === 'active' ? 'active' : 'inactive',
         image: img,
         bannerUrl: img,
         features: [...new Set(features)].slice(0, 5),
@@ -342,8 +330,6 @@ export const getAllProducts = async (options = {}) => {
     limit = 50,
     category,
     status = 'active',
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
     search,
     maxPrice,
   } = options;
@@ -356,14 +342,13 @@ export const getAllProducts = async (options = {}) => {
 
   if (liveHubProducts && liveHubProducts.length > 0) {
     const validLive = liveHubProducts.filter(
-      // Hub offerings don't carry prices yet, so don't require one; drafts are dropped by status below.
-      // Customer Equipment (ONTs, set-top boxes) ships with a connection; it isn't a package.
-      (p) => !p.name?.toLowerCase().includes('test') && !p.categoryPath?.includes('Customer Equipment')
+      // Every Active hub item is listed (status filter below); no price or category requirement.
+      (p) => !p.name?.toLowerCase().includes('test')
     );
     candidateProducts.push(...validLive);
   }
 
-  if (candidateProducts.length > 0) {
+  if (liveHubProducts) {
     let filtered = candidateProducts;
 
     if (status && status !== 'all') {
@@ -396,7 +381,7 @@ export const getAllProducts = async (options = {}) => {
     const withSpecs = await Promise.all(paginated.map(async (p) => {
       const details = await fetchProductDetailsFromHub(p.id);
       const specs = (details?.product?.fixedFields || [])
-        .filter((f) => f?.name && f.value && !GENERIC_FIELDS.includes(f.name))
+        .filter((f) => f?.name && f.value && f.value !== 'N/A' && !GENERIC_FIELDS.includes(f.name))
         .map((f) => `${f.name}: ${f.value}`);
       return specs.length > 0 ? { ...p, features: specs } : p;
     }));
@@ -413,74 +398,8 @@ export const getAllProducts = async (options = {}) => {
     };
   }
 
-  // Product Hub unreachable or empty — serve the locally seeded catalogue instead of failing
-  const query = {};
-  if (status && status !== 'all') query.status = status;
-  if (category && category !== 'All Products') {
-    query.category = { $regex: new RegExp(`^${category.replace('-', ' ')}`, 'i') };
-  }
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const pageSize = Math.max(1, parseInt(limit, 10) || 50);
-
-  let products = [];
-  let total = 0;
-
-  try {
-    const [dbProducts, dbTotal] = await Promise.all([
-      Product.find(query)
-        .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1 })
-        .skip((pageNum - 1) * pageSize)
-        .limit(pageSize)
-        .lean(),
-      Product.countDocuments(query),
-    ]);
-    products = dbProducts || [];
-    total = dbTotal || 0;
-  } catch (dbErr) {
-    console.warn('[Product Service] DB query error on products table:', dbErr.message);
-  }
-
-  // If local database table products is empty, serve demoProducts and trigger auto-seed
-  if (!products || products.length === 0) {
-    console.warn('[Product Service] No products found in database table products. Serving local demo products fallback.');
-    let filteredDemo = demoProducts;
-    if (status && status !== 'all') {
-      filteredDemo = filteredDemo.filter((p) => p.status === status);
-    }
-    if (category && category !== 'All Products') {
-      const cleanCat = category.replace('-', ' ').toLowerCase();
-      filteredDemo = filteredDemo.filter((p) => (p.category || '').toLowerCase().includes(cleanCat));
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      filteredDemo = filteredDemo.filter(
-        (p) =>
-          p.name?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q) ||
-          p.category?.toLowerCase().includes(q) ||
-          p.speed?.toLowerCase().includes(q)
-      );
-    }
-    if (maxPrice) {
-      filteredDemo = filteredDemo.filter((p) => (p.monthlyPrice || p.price || 0) <= Number(maxPrice));
-    }
-
-    const startIndex = (pageNum - 1) * pageSize;
-    products = filteredDemo.slice(startIndex, startIndex + pageSize);
-    total = filteredDemo.length;
-
-    // Auto-seed in the background to re-populate the products table
-    seedProducts().catch((seedErr) =>
-      console.warn('[Product Service] Background seed failed:', seedErr.message)
-    );
-  }
-
-  return {
-    products,
-    source: 'LOCAL_DATABASE',
-    hubUrl,
-    pagination: { page: pageNum, limit: pageSize, total },
-  };
+  // Catalog lists Product Hub offerings only; never substitute DB/demo rows with made-up prices.
+  throw new AppError('Product Hub is unavailable. Please try again shortly.', 503);
 };
 
 /**
