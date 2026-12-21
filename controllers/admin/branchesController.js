@@ -1,5 +1,6 @@
 import { query } from '../../config/db.js';
 import { recordAudit } from '../../services/auditService.js';
+import { deleterOf } from '../../db/modelHelper.js';
 
 // The branch hierarchy: Region → Province → RTO → Teleshop. Each level below
 // Region belongs to one entry of the level above it.
@@ -34,11 +35,11 @@ const toItem = (level, row) => {
 async function listLevel(level) {
   const { table, parent, child } = BRANCH_LEVELS[level];
   const childCount = child
-    ? `(SELECT COUNT(*) FROM ${BRANCH_LEVELS[child].table} c WHERE c.${BRANCH_LEVELS[child].parent.column} = t.id)`
+    ? `(SELECT COUNT(*) FROM ${BRANCH_LEVELS[child].table} c WHERE c.${BRANCH_LEVELS[child].parent.column} = t.id AND c.deleted_at IS NULL)`
     : '0';
   const { rows } = await query(
     `SELECT t.id, t.name, ${parent ? `t.${parent.column},` : ''} t.created_at, t.updated_at, ${childCount} AS child_count
-     FROM ${table} t ORDER BY LOWER(t.name)`
+     FROM ${table} t WHERE t.deleted_at IS NULL ORDER BY LOWER(t.name)`
   );
   return rows.map((row) => toItem(level, row));
 }
@@ -46,7 +47,7 @@ async function listLevel(level) {
 async function findOne(level, id) {
   if (!UUID.test(String(id || ''))) return null;
   const { table } = BRANCH_LEVELS[level];
-  const { rows } = await query(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+  const { rows } = await query(`SELECT * FROM ${table} WHERE id = $1 AND deleted_at IS NULL`, [id]);
   return rows[0] || null;
 }
 
@@ -59,7 +60,7 @@ async function validateInput(level, body, currentId = null) {
   if (name.length > NAME_MAX) return { error: `${label} name must be at most ${NAME_MAX} characters`, status: 400 };
 
   const { rows: clash } = await query(
-    `SELECT id FROM ${table} WHERE LOWER(name) = LOWER($1) ${currentId ? 'AND id <> $2' : ''} LIMIT 1`,
+    `SELECT id FROM ${table} WHERE LOWER(name) = LOWER($1) AND deleted_at IS NULL ${currentId ? 'AND id <> $2' : ''} LIMIT 1`,
     currentId ? [name, currentId] : [name]
   );
   if (clash.length) return { error: `${label === 'RTO' ? 'An' : 'A'} ${noun(label)} named "${name}" already exists`, status: 409 };
@@ -139,7 +140,7 @@ export const updateBranch = async (req, res, next) => {
     }
 
     const { rows } = await query(
-      `UPDATE ${table} SET name = $1, ${parent ? `${parent.column} = $3,` : ''} updated_at = NOW() WHERE id = $2 RETURNING *`,
+      `UPDATE ${table} SET name = $1, ${parent ? `${parent.column} = $3,` : ''} updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL RETURNING *`,
       parent ? [input.name, id, input.parentId] : [input.name, id]
     );
 
@@ -164,7 +165,7 @@ export const updateBranch = async (req, res, next) => {
   }
 };
 
-// @desc    Delete an entry that has nothing under it
+// @desc    Delete (hide) an entry that has nothing under it
 // @route   DELETE /api/admin/branches/:level/:id
 // @access  Private (Admin)
 export const deleteBranch = async (req, res, next) => {
@@ -179,14 +180,19 @@ export const deleteBranch = async (req, res, next) => {
 
     if (child) {
       const childLevel = BRANCH_LEVELS[child];
-      const { rows } = await query(`SELECT COUNT(*)::int AS n FROM ${childLevel.table} WHERE ${childLevel.parent.column} = $1`, [id]);
+      const { rows } = await query(`SELECT COUNT(*)::int AS n FROM ${childLevel.table} WHERE ${childLevel.parent.column} = $1 AND deleted_at IS NULL`, [id]);
       if (rows[0].n > 0) {
         res.status(409);
         return next(new Error(`${existing.name} still has ${rows[0].n} ${rows[0].n === 1 ? noun(childLevel.label) : plural(childLevel.label)} under it. Move or delete ${rows[0].n === 1 ? 'it' : 'them'} first.`));
       }
     }
 
-    await query(`DELETE FROM ${table} WHERE id = $1`, [id]);
+    // Soft delete: hide the entry (deleted_at), keep the row.
+    const who = deleterOf(req.user);
+    await query(
+      `UPDATE ${table} SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL`,
+      [id, who?.id || null, who?.name || null]
+    );
     await recordAudit({ req, action: 'DELETE', module: 'Branches', targetId: id, description: `Deleted ${label} ${existing.name}` });
     res.status(200).json({ success: true, message: `${label} deleted` });
   } catch (error) {

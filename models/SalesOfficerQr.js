@@ -1,5 +1,5 @@
 import { query, toCamelCase } from '../config/db.js';
-import { buildWhereClause, createQueryBuilder } from '../db/modelHelper.js';
+import { buildWhereClause, createQueryBuilder, excludeDeleted, softDeleteById } from '../db/modelHelper.js';
 import User from './User.js';
 
 export class SalesOfficerQrInstance {
@@ -41,7 +41,7 @@ export class SalesOfficerQrInstance {
 const SalesOfficerQr = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM sales_officer_qrs WHERE id = $1`, [id]);
+    const res = await query(`SELECT * FROM sales_officer_qrs WHERE id = $1 AND deleted_at IS NULL`, [id]);
     return res.rows.length ? new SalesOfficerQrInstance(res.rows[0]) : null;
   },
 
@@ -142,17 +142,22 @@ const SalesOfficerQr = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await SalesOfficerQr.findById(id);
     if (!existing) return null;
-    await query(`DELETE FROM sales_officer_qrs WHERE id = $1`, [id]);
+    await softDeleteById('sales_officer_qrs', id, deletedBy); // hidden, not removed
     return existing;
   },
 
-  async deleteOne(filter = {}) {
+  async deleteOne(filter = {}, deletedBy = null) {
     const { whereText, values } = buildWhereClause(filter);
-    await query(`DELETE FROM sales_officer_qrs WHERE id IN (SELECT id FROM sales_officer_qrs ${whereText} LIMIT 1)`, values);
+    const n = values.length;
+    await query(
+      `UPDATE sales_officer_qrs SET deleted_at = NOW(), is_active = FALSE, deleted_by = $${n + 1}, deleted_by_name = $${n + 2}
+       WHERE id IN (SELECT id FROM sales_officer_qrs ${excludeDeleted('sales_officer_qrs', whereText)} LIMIT 1)`,
+      [...values, deletedBy?.id || null, deletedBy?.name || null]
+    );
   },
 };
 
