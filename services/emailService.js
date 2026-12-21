@@ -126,7 +126,7 @@ export function emailShell({ subject, bodyHtml }) {
     @media only screen and (max-width: 600px) {
       .email-container { width: 100% !important; border-radius: 0 !important; }
       .email-content { padding: 24px 18px !important; }
-      .otp-digit-td { width: 40px !important; height: 48px !important; font-size: 24px !important; }
+      .otp-code-text { font-size: 28px !important; letter-spacing: 6px !important; padding-left: 6px !important; }
     }
   </style>
 </head>
@@ -438,13 +438,7 @@ export function buildApplicationSubmittedBody({
 // 3. OTP VERIFICATION EMAIL
 // ─────────────────────────────────────────────────────────────
 export function buildOtpEmailBody({ otpCode, expiresInMinutes = 5 }) {
-  const digits = String(otpCode).split('');
-  const digitTds = digits
-    .map(
-      (d) =>
-        `<td class="otp-digit-td" width="46" height="54" align="center" valign="middle" style="width: 46px; height: 54px; background-color: #ffffff; border: 1.5px solid #0056b3; border-radius: 8px; font-family: 'Courier New', Courier, monospace, sans-serif; font-size: 28px; font-weight: 700; color: #003366; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.03);">${d}</td>`
-    )
-    .join('<td width="6" style="width: 6px;"></td>');
+  const cleanCode = String(otpCode || '').trim();
 
   return `
   <!-- Security Icon Badge (Clean SVG, No Emojis) -->
@@ -466,21 +460,26 @@ export function buildOtpEmailBody({ otpCode, expiresInMinutes = 5 }) {
     Please use the 6-digit one-time code below to verify your email address on SLTMobitel EasyApply.
   </p>
 
-  <!-- OTP Digits Container -->
+  <!-- Unified Single-Select OTP Container -->
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 24px;">
     <tr>
       <td align="center" style="padding: 24px 16px;">
-        <div style="font-size: 11px; font-weight: 700; color: #0284c7; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 16px;">
+        <div style="font-size: 11px; font-weight: 700; color: #0284c7; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 14px;">
           One-Time Password (OTP)
         </div>
 
         <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0">
           <tr>
-            ${digitTds}
+            <td align="center" style="background-color: #ffffff; border: 1.5px solid #0056b3; border-radius: 10px; padding: 14px 28px; box-shadow: 0 2px 6px rgba(0, 51, 102, 0.06);">
+              <span class="otp-code-text" style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 8px; padding-left: 8px; color: #003366; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: text;">${cleanCode}</span>
+            </td>
           </tr>
         </table>
 
-        <div style="margin-top: 16px; font-size: 12px; color: #64748b;">
+        <div style="margin-top: 12px; font-size: 12px; color: #475569; font-weight: 500;">
+          Tap or double-click the code above to select &amp; copy
+        </div>
+        <div style="margin-top: 6px; font-size: 12px; color: #64748b;">
           Valid for <strong style="color: #0056b3;">${expiresInMinutes} minutes</strong>
         </div>
       </td>
@@ -557,7 +556,7 @@ export function generatePaymentConfirmationEmailHtml({
 // ─────────────────────────────────────────────────────────────
 // Internal send helper
 // ─────────────────────────────────────────────────────────────
-async function _send({ to, subject, html }) {
+async function _send({ to, subject, html, text }) {
   if (!to) {
     console.warn('⚠️  [emailService] No recipient — skipping email.');
     return;
@@ -576,6 +575,7 @@ async function _send({ to, subject, html }) {
       to,
       subject,
       html,
+      ...(text ? { text } : {}),
     });
 
     console.log(`\n📧 Email sent → ${to}`);
@@ -655,5 +655,6 @@ export async function sendApplicationSubmittedEmail({
 export async function sendOtpEmail({ to, otpCode, expiresInMinutes = 5 }) {
   const subject = `Your SLTMobitel Verification Code: ${otpCode}`;
   const html = generateOtpEmailHtml({ otpCode, expiresInMinutes });
-  await _send({ to, subject, html });
+  const text = `Your SLTMobitel EasyApply verification code is ${otpCode}. Valid for ${expiresInMinutes} minutes. Never share this code with anyone.`;
+  await _send({ to, subject, html, text });
 }
