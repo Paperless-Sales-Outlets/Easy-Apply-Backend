@@ -17,6 +17,7 @@ import {
   isValidEmployeeNumber,
 } from '../../utils/employeeNumber.js';
 import { sriLankaDayRange } from '../../utils/sriLankaDate.js';
+import { passwordProblem } from '../../utils/passwordPolicy.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SALES_OFFICER_ROLE = /^sales\s*officer$/i;
@@ -121,9 +122,10 @@ export const createSalesOfficer = async (req, res, next) => {
       res.status(400);
       return next(new Error('Enter a valid email address'));
     }
-    if (String(password).length < 6 || /\s/.test(String(password))) {
+    const weakPassword = passwordProblem(password, { email: cleanEmail, employeeNumber: cleanEmp });
+    if (weakPassword) {
       res.status(400);
-      return next(new Error('Password must be at least 6 characters and contain no spaces'));
+      return next(new Error(weakPassword));
     }
 
     const role = await StaffRole.findOne({ name: SALES_OFFICER_ROLE }).lean();

@@ -8,6 +8,7 @@ import {
   createFindOneQueryBuilder,
   createFindByIdQueryBuilder,
 } from '../db/modelHelper.js';
+import { BCRYPT_HASH } from '../utils/passwordPolicy.js';
 
 export class UserInstance {
   constructor(data = {}) {
@@ -87,7 +88,7 @@ const User = {
 
   async create(data) {
     let passwordHash = data.password || data.passwordHash || null;
-    if (passwordHash && !passwordHash.startsWith('$2')) {
+    if (passwordHash && !BCRYPT_HASH.test(passwordHash)) {
       const salt = await bcrypt.genSalt(10);
       passwordHash = await bcrypt.hash(passwordHash, salt);
     }

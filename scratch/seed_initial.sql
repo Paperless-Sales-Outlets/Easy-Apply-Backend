@@ -1,18 +1,6 @@
--- Seed initial Admin User
-INSERT INTO users (name, email, phone, role, permissions, is_active, password_hash)
-VALUES ('System Administrator', 'admin@slt.lk', '0770000000', 'admin', ARRAY['all'], true, '$2a$10$kHr5CYr.ddwx8iJw79ISzuqTEp2vv3HMXHZSi2Ds0q1HgQQPV4QDu')
-ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING;
-
--- Seed Sales Officer User (Employee Number: 095756)
-INSERT INTO users (name, email, phone, role, employee_number, permissions, is_active, password_hash)
-VALUES ('Kavinda Jayasuriya', 'so@slt.lk', '0771234567', 'sales officer', '095756', ARRAY['sales_officer'], true, '$2a$10$kHr5CYr.ddwx8iJw79ISzuqTEp2vv3HMXHZSi2Ds0q1HgQQPV4QDu')
-ON CONFLICT (email) WHERE deleted_at IS NULL DO UPDATE SET employee_number = '095756';
-
--- Seed Sales Officer QR Record
-INSERT INTO sales_officer_qrs (officer_id, employee_number, tracking_token, qr_url, is_active)
-SELECT id, '095756', 'SO-TOKEN-095756', 'http://localhost:5173/?ref=SO-TOKEN-095756', true
-FROM users WHERE email = 'so@slt.lk'
-ON CONFLICT (employee_number) WHERE deleted_at IS NULL DO NOTHING;
+-- Staff accounts are intentionally not seeded here: a SQL file cannot tell a
+-- hosted database from a local one. For local demo accounts run `npm run db:setup`
+-- (see docs/PASSWORD_ROTATION.md).
 
 -- Seed Products Catalog
 INSERT INTO products (id, product_id, name, category, service_type, speed, monthly_price, installation_fee, popular, status, description)

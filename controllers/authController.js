@@ -8,6 +8,7 @@ import RefreshToken from '../models/RefreshToken.js';
 import { recordAudit } from '../services/auditService.js';
 import { requestOtp, validateOtp } from '../services/otpService.js';
 import { lockRemaining, recordFailure, clearFailures, LOCK_MS } from '../utils/loginThrottle.js';
+import { passwordProblem } from '../utils/passwordPolicy.js';
 
 // The customer fields safe to return to the client. Kept in one place so
 // register, login and /me all expose the same profile.
@@ -213,7 +214,7 @@ export const verifyOtp = async (req, res) => {
 // @access  Public
 export const register = async (req, res, next) => {
   const {
-    name, email, phone, role, NIC, password,
+    name, email, phone, NIC, password,
     title, dob, gender, nationality, contactNumber,
     addressLine1, addressLine2, city, district, postalCode, preferredContact,
     nicFront, nicBack, facePhoto
@@ -222,6 +223,13 @@ export const register = async (req, res, next) => {
   if (!name || !phone || !NIC) {
     res.status(400);
     return next(new Error('Name, phone number and NIC are required'));
+  }
+
+  // A password is optional here (customers sign in by OTP), but if one is sent it must be strong.
+  const weakPassword = password ? passwordProblem(password, { email }) : null;
+  if (weakPassword) {
+    res.status(400);
+    return next(new Error(weakPassword));
   }
 
   try {
@@ -267,7 +275,8 @@ export const register = async (req, res, next) => {
         name,
         ...(cleanEmail ? { email: cleanEmail } : {}),
         phone: digitsOnly,
-        role: role || 'Customer',
+        // Never taken from the request: this endpoint is public.
+        role: 'Customer',
         NIC: cleanNic,
         ...(password ? { password } : {}),
         title,

@@ -9,6 +9,7 @@ import {
   formatColumnOrPath,
   toSnakeCase,
 } from '../db/modelHelper.js';
+import { BCRYPT_HASH } from '../utils/passwordPolicy.js';
 
 export class CustomerInstance {
   constructor(data = {}) {
@@ -116,7 +117,7 @@ Customer.find = function (filter = {}) {
 
 Customer.create = async function (data) {
   let passwordHash = data.password || data.passwordHash || null;
-  if (passwordHash && !passwordHash.startsWith('$2')) {
+  if (passwordHash && !BCRYPT_HASH.test(passwordHash)) {
     const salt = await bcrypt.genSalt(10);
     passwordHash = await bcrypt.hash(passwordHash, salt);
   }
