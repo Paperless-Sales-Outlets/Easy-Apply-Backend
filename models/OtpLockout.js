@@ -38,6 +38,12 @@ const OtpLockout = {
     return null;
   },
 
+  /** Removes lockouts whose 15 minutes are over. */
+  async deleteExpired() {
+    const res = await query(`DELETE FROM otp_lockouts WHERE locked_until < NOW()`);
+    return res.rowCount;
+  },
+
   async deleteMany(filter = {}) {
     const { whereText, values } = buildWhereClause(filter);
     await query(`DELETE FROM otp_lockouts ${whereText}`, values);

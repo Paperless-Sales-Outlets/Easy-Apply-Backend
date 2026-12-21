@@ -16,6 +16,7 @@ import fs from 'fs';
 import connectDB, { isDbConnected } from './config/db.js';
 import { startKycAutoReviewScheduler } from './services/kycAutoReviewService.js';
 import { startDraftExpiryScheduler } from './services/draftExpiryService.js';
+import { startOtpCleanupScheduler } from './services/otpService.js';
 
 import applicationRoutes from './routes/applicationRoutes.js';
 import adminApplicationRoutes from './routes/admin/applicationRoutes.js';
@@ -88,6 +89,10 @@ if (process.env.NODE_ENV !== 'test') {
   // after 30 days (kept in the database, marked expired). Checked hourly.
   startDraftExpiryScheduler();
 }
+
+// OTP history: every 10 minutes, mark abandoned codes EXPIRED, remove finished
+// lockouts, and delete history older than OTP_HISTORY_DAYS (default 365).
+startOtpCleanupScheduler();
 
 
 const app = express();
