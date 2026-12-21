@@ -92,7 +92,7 @@ async function runEtl() {
         await pgPool.query(
           `INSERT INTO staff_roles (id, name, description, permissions, is_system, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (name) DO UPDATE 
+           ON CONFLICT (name) WHERE deleted_at IS NULL DO UPDATE 
            SET description = EXCLUDED.description, permissions = EXCLUDED.permissions, updated_at = NOW()`,
           [
             roleId,
