@@ -4,6 +4,7 @@ import Privilege from '../../models/Privilege.js';
 import { recordAudit } from '../../services/auditService.js';
 import { escapeRegex } from '../../utils/employeeNumber.js';
 import { query } from '../../config/db.js';
+import { deleterOf } from '../../db/modelHelper.js';
 
 const RESERVED_NAMES = new Set(['admin', 'customer']);
 
@@ -193,7 +194,7 @@ export const deleteStaffRole = async (req, res, next) => {
       return next(new Error(`${inUse} user(s) still have this role — reassign them first`));
     }
 
-    await StaffRole.findByIdAndDelete(id);
+    await StaffRole.findByIdAndDelete(id, deleterOf(req.user));
     await recordAudit({ req, action: 'DELETE', module: 'User Management', targetId: role._id, description: `Deleted staff role ${role.name}` });
     res.status(200).json({ success: true, message: 'Role removed' });
   } catch (error) {

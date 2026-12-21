@@ -1,5 +1,5 @@
 import { query, toCamelCase } from '../config/db.js';
-import { createQueryBuilder, createFindOneQueryBuilder } from '../db/modelHelper.js';
+import { createQueryBuilder, createFindOneQueryBuilder, softDeleteById } from '../db/modelHelper.js';
 
 export class StaffRoleInstance {
   constructor(data = {}) {
@@ -30,7 +30,7 @@ export class StaffRoleInstance {
 const StaffRole = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM staff_roles WHERE id = $1`, [id]);
+    const res = await query(`SELECT * FROM staff_roles WHERE id = $1 AND deleted_at IS NULL`, [id]);
     return res.rows.length ? new StaffRoleInstance(res.rows[0]) : null;
   },
 
@@ -73,11 +73,11 @@ const StaffRole = {
     return await existing.save();
   },
 
-  async findByIdAndDelete(id) {
+  async findByIdAndDelete(id, deletedBy = null) {
     if (!id) return null;
     const existing = await StaffRole.findById(id);
     if (!existing) return null;
-    await query(`DELETE FROM staff_roles WHERE id = $1`, [id]);
+    await softDeleteById('staff_roles', id, deletedBy); // hidden, not removed
     return existing;
   },
 };
