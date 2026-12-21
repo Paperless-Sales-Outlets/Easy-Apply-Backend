@@ -113,6 +113,21 @@ export const fetchLiveProductHubTemplates = async () => {
     const json = await res.json();
     const rawItems = json.items || json.data || (Array.isArray(json) ? json : []);
 
+    // The hub pages its list (default 20, max 100 per page); pull the rest by offset.
+    const total = json.pagination?.total || 0;
+    while (Array.isArray(rawItems) && rawItems.length > 0 && rawItems.length < total) {
+      const pageUrl = new URL(hubUrl);
+      pageUrl.searchParams.set('limit', '100');
+      pageUrl.searchParams.set('offset', String(rawItems.length));
+      const pageRes = await fetch(pageUrl, {
+        headers: token ? { Accept: 'application/json', Authorization: `Bearer ${token}` } : { Accept: 'application/json' },
+        signal: AbortSignal.timeout(6000),
+      });
+      const pageItems = pageRes.ok ? (await pageRes.json()).items || [] : [];
+      if (pageItems.length === 0) break;
+      rawItems.push(...pageItems);
+    }
+
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
       console.warn(`\x1b[33m[Product Hub API] Connected (${elapsed}ms) but 0 templates found.\x1b[0m`);
       return null;
@@ -243,7 +258,8 @@ export const fetchLiveProductHubTemplates = async () => {
         installationFee,
         availableQuantity: 999,
         popular: price > 3500 || name.toLowerCase().includes('gold') || name.toLowerCase().includes('family'),
-        status: t.lifecycleStatus?.toLowerCase() === 'retired' ? 'inactive' : 'active',
+        // Hub marks drafts/QA entries "InDesign"; only Active/Launched offerings are sellable.
+        status: ['active', 'launched'].includes(String(t.productStatus || t.lifecycleStatus || 'active').toLowerCase()) ? 'active' : 'inactive',
         image: img,
         bannerUrl: img,
         features: [...new Set(features)].slice(0, 5),
@@ -337,7 +353,8 @@ export const getAllProducts = async (options = {}) => {
 
   if (liveHubProducts && liveHubProducts.length > 0) {
     const validLive = liveHubProducts.filter(
-      (p) => !p.name?.toLowerCase().includes('test') && p.monthlyPrice > 0
+      // Hub offerings don't carry prices yet, so don't require one; drafts are dropped by status below.
+      (p) => !p.name?.toLowerCase().includes('test')
     );
     candidateProducts.push(...validLive);
   }
