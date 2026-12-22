@@ -200,12 +200,15 @@ test('OTP Service Dual Verification (SMS OTP || 000000)', async (t) => {
     'SMS_USERNAME',
     'SMS_PASSWORD',
     'SMS_DRY_RUN',
+    'OTP_ALLOW_DEMO_CODE',
+    'NODE_ENV',
   ]);
   const originalFetch = global.fetch;
   t.after(() => {
     global.fetch = originalFetch;
     restoreEnv();
   });
+  delete process.env.OTP_ALLOW_DEMO_CODE;
 
   await t.test('sends formatted SMS OTP and accepts the generated 6-digit SMS code', async () => {
     process.env.SMS_DRY_RUN = 'false';
@@ -237,7 +240,28 @@ test('OTP Service Dual Verification (SMS OTP || 000000)', async (t) => {
     assert.equal(verifyRes.success, true);
   });
 
-  await t.test('keeps 000000 fallback working even in live mode or when SMS gateway fails', async () => {
+  await t.test('rejects 000000 unless the demo code is switched on outside production', async () => {
+    global.fetch = async () => new Response(JSON.stringify({ id: 'sms-otp-2' }), { status: 202 });
+    const phone = '0776655443';
+    const fresh = async () => {
+      inMemoryOtpStore.delete(normalizePhone(phone));
+      inMemoryLockoutStore.delete(normalizePhone(phone));
+      await requestOtp(phone);
+    };
+
+    await fresh();
+    await assert.rejects(validateOtp(phone, '000000'), /Invalid verification code/);
+
+    process.env.OTP_ALLOW_DEMO_CODE = 'true';
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(validateOtp(phone, '000000'), /Invalid verification code/);
+
+    process.env.NODE_ENV = 'test';
+    delete process.env.OTP_ALLOW_DEMO_CODE;
+  });
+
+  await t.test('keeps the 000000 fallback for development when it is switched on', async () => {
+    process.env.OTP_ALLOW_DEMO_CODE = 'true';
     process.env.SMS_DRY_RUN = 'false';
     process.env.SMS_GATEWAY_URL = 'https://api.sms-gate.app/3rdparty/v1';
     process.env.SMS_USERNAME = 'u';

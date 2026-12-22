@@ -13,6 +13,11 @@ export const inMemoryOtpStore = new Map();
 export const inMemoryLockoutStore = new Map();
 const pendingRequests = new Set(); // Concurrency protection against simultaneous resend requests
 
+// The demo code 000000 stands in for a mobile OTP only on a development machine that
+// asks for it. Off unless set, and never in production. Read per call so tests can switch it.
+const isDemoOtpAllowed = () =>
+  process.env.OTP_ALLOW_DEMO_CODE === 'true' && process.env.NODE_ENV !== 'production';
+
 /**
  * Normalizes phone numbers to standard 9-digit Sri Lankan national format (e.g. 771234567)
  */
@@ -451,9 +456,9 @@ export const validateOtp = async (target, inputOtp) => {
     isMatch = true;
   }
 
-  // Accept demo code 000000 for mobile OTP (when valid, non-expired, non-locked).
+  // Accept the demo code for mobile OTP (when valid, non-expired, non-locked), if allowed.
   // Email OTPs are delivered via SMTP and must match the generated code.
-  if (!isMatch && !isMail && cleanOtp === '000000') {
+  if (!isMatch && !isMail && cleanOtp === '000000' && isDemoOtpAllowed()) {
     isMatch = true;
   }
 
