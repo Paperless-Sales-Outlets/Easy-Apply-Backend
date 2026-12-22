@@ -30,12 +30,15 @@ export class OtpInstance {
 }
 
 // Shared SQL for closing an ACTIVE row: record the outcome and drop the code.
-// verified_at is only stamped for VERIFIED.
+// Each outcome has its own date: verified_at for VERIFIED, locked_at for LOCKED.
+// EXPIRED needs none: the code stopped working at expires_at.
+// $1 is cast to VARCHAR everywhere: it is used as a column value and in comparisons,
+// and PostgreSQL would otherwise infer two different types and refuse the query.
 const CLOSE_SET = `
-  status = $1,
+  status = $1::varchar,
   code_hash = NULL,
-  used_at = NOW(),
-  verified_at = CASE WHEN $1 = '${OTP_STATUS.VERIFIED}' THEN NOW() ELSE verified_at END`;
+  verified_at = CASE WHEN $1::varchar = '${OTP_STATUS.VERIFIED}' THEN NOW() ELSE verified_at END,
+  locked_at   = CASE WHEN $1::varchar = '${OTP_STATUS.LOCKED}'   THEN NOW() ELSE locked_at   END`;
 
 const Otp = {
   /**
@@ -91,7 +94,7 @@ const Otp = {
   async expireStale() {
     const res = await query(
       `UPDATE otps
-       SET status = '${OTP_STATUS.EXPIRED}', code_hash = NULL, used_at = expires_at
+       SET status = '${OTP_STATUS.EXPIRED}', code_hash = NULL
        WHERE status = '${OTP_STATUS.ACTIVE}' AND expires_at < NOW()`
     );
     return res.rowCount;
