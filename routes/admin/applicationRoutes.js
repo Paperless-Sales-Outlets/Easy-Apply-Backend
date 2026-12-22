@@ -31,6 +31,6 @@ router.patch('/:id/status', requirePrivilege('forms'), validId, validateUpdateAp
 router.patch('/:id/office-fields', requirePrivilege('forms'), validId, validateOfficeFields, updateOfficeFields);
 
 // Download or view official digitally signed customer application PDF
-router.get('/:id/pdf', downloadAdminApplicationPdf);
+router.get('/:id/pdf', requirePrivilege('forms', 'kyc'), validId, downloadAdminApplicationPdf);
 
 export default router;

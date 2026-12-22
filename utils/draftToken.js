@@ -1,7 +1,8 @@
 import jwt from 'jsonwebtoken';
 
-// Proof that the caller verified a mobile number by OTP, used only to save and
-// load that number's unfinished New Connection application. It carries no
+// Proof that the caller verified a mobile number by OTP, used to save and load
+// that number's unfinished New Connection application and to download that
+// number's application PDFs. It carries no
 // customer id, so `protect` rejects it and it can't stand in for a login token.
 const AUDIENCE = 'new-connection-draft';
 const DEFAULT_EXPIRY = '30d'; // as long as a draft is kept

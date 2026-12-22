@@ -1,3 +1,4 @@
+import { normalizeDraftPhone } from '../utils/draftToken.js';
 import { isDbConnected } from '../config/db.js';
 import Application from '../models/Application.js';
 import { uploadBuffer } from '../services/storageService.js';
@@ -718,17 +719,18 @@ export const checkLoopAvailability = async (req, res, next) => {
 };
 
 // @desc    Download or view official digitally signed customer application PDF
-// @route   GET /api/applications/by-ref/:ref/pdf or GET /api/applications/:id/pdf
-// @access  Public
+// @route   GET /api/applications/by-ref/:ref/pdf
+// @access  The OTP-verified owner of the application's mobile number
 export const downloadCustomerApplicationPdf = async (req, res, next) => {
-  const target = req.params.ref || req.params.id;
-  if (!target) {
-    res.status(400);
-    return next(new Error('Application reference number or ID is required'));
-  }
+  // The same two numbers getApplicationsByPhone lists an application under.
+  const isOwner = (application) =>
+    [application.phone, application.formData?.mobileNumber].some(
+      (phone) => normalizeDraftPhone(phone) === req.draftPhone
+    );
 
   try {
-    const { buffer, fileName } = await getCustomerApplicationPdf(target);
+    // Someone else's application gets the same 404 as a missing one.
+    const { buffer, fileName } = await getCustomerApplicationPdf(req.params.ref, { canAccess: isOwner });
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${fileName}"`,

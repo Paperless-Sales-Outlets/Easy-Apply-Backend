@@ -15,6 +15,7 @@ import {
 } from '../middleware/validationMiddleware.js';
 
 import { handleFileUploads } from '../middleware/uploadMiddleware.js';
+import { protectDraft } from '../middleware/draftAuthMiddleware.js';
 
 
 const router = express.Router();
@@ -42,14 +43,11 @@ router.post(
 );
 
 
-// Public endpoint for downloading or viewing official digitally signed customer application PDF
+// A customer's own application PDF. Needs proof of an OTP-verified mobile number;
+// staff use GET /api/admin/applications/:id/pdf instead.
 router.get(
   '/by-ref/:ref/pdf',
-  downloadCustomerApplicationPdf
-);
-
-router.get(
-  '/:id/pdf',
+  protectDraft,
   downloadCustomerApplicationPdf
 );
 

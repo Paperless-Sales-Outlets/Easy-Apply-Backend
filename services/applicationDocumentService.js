@@ -698,7 +698,7 @@ export async function generateAndStoreCustomerApplication(application, options =
 /**
  * Retrieve existing application PDF or generate on demand
  */
-export async function getCustomerApplicationPdf(referenceNumberOrId) {
+export async function getCustomerApplicationPdf(referenceNumberOrId, { canAccess } = {}) {
   let appRecord = null;
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(referenceNumberOrId);
 
@@ -711,7 +711,7 @@ export async function getCustomerApplicationPdf(referenceNumberOrId) {
     if (res.rows.length > 0) appRecord = db.toCamelCase(res.rows[0]);
   }
 
-  if (!appRecord) {
+  if (!appRecord || (canAccess && !canAccess(appRecord))) {
     throw new Error('Application not found');
   }
 

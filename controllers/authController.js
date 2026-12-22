@@ -1,3 +1,4 @@
+import { issueDraftToken } from '../utils/draftToken.js';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { uploadBuffer } from '../services/storageService.js';
@@ -665,6 +666,8 @@ export const verifyEntry = async (req, res, next) => {
         user: publicProfile,
         accessToken,
         refreshToken,
+        // Proof of the number the OTP went to, not of the matched account's number.
+        draftToken: issueDraftToken(last9),
       });
     }
 
@@ -675,6 +678,7 @@ export const verifyEntry = async (req, res, next) => {
       message: 'New customer verified. Please proceed with identity upload.',
       phone: last9,
       nic: cleanNic,
+      draftToken: issueDraftToken(last9),
     });
   } catch (error) {
     next(error);
