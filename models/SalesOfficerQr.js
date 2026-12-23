@@ -41,7 +41,10 @@ export class SalesOfficerQrInstance {
 const SalesOfficerQr = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM sales_officer_qrs WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    const res = await query(
+      `SELECT id, officer_id, employee_number, tracking_token, qr_url, is_active, scans_count, last_scanned_at, regenerated_at, previous_tokens, metadata, created_at, updated_at, deleted_at, deleted_by, deleted_by_name FROM sales_officer_qrs WHERE id = $1 AND deleted_at IS NULL`,
+      [id]
+    );
     return res.rows.length ? new SalesOfficerQrInstance(res.rows[0]) : null;
   },
 

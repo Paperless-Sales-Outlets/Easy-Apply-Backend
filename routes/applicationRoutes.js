@@ -15,6 +15,7 @@ import {
 } from '../middleware/validationMiddleware.js';
 
 import { handleFileUploads } from '../middleware/uploadMiddleware.js';
+import { protectCustomerOrStaff } from '../middleware/customerAuthMiddleware.js';
 
 
 const router = express.Router();
@@ -28,9 +29,10 @@ router.get(
 );
 
 
-// Public route for listing a verified phone number's application history
+// Protected route for listing a verified phone number's application history
 router.get(
   '/by-phone',
+  protectCustomerOrStaff,
   getApplicationsByPhone
 );
 
@@ -42,14 +44,16 @@ router.post(
 );
 
 
-// Public endpoint for downloading or viewing official digitally signed customer application PDF
+// Protected endpoint for downloading or viewing official digitally signed customer application PDF
 router.get(
   '/by-ref/:ref/pdf',
+  protectCustomerOrStaff,
   downloadCustomerApplicationPdf
 );
 
 router.get(
   '/:id/pdf',
+  protectCustomerOrStaff,
   downloadCustomerApplicationPdf
 );
 

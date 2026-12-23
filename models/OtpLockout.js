@@ -4,7 +4,7 @@ import { buildWhereClause } from '../db/modelHelper.js';
 const OtpLockout = {
   async findOne(filter = {}) {
     const { whereText, values } = buildWhereClause(filter);
-    const sql = `SELECT * FROM otp_lockouts ${whereText} ORDER BY created_at DESC LIMIT 1`;
+    const sql = `SELECT id, identifier, type, locked_until, created_at FROM otp_lockouts ${whereText} ORDER BY created_at DESC LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? toCamelCase(res.rows[0]) : null;
   },

@@ -24,13 +24,16 @@ export class PrivilegeInstance {
 const Privilege = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM privileges WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    const res = await query(
+      `SELECT id, key, name, description, is_system, created_at, updated_at, deleted_at, deleted_by, deleted_by_name FROM privileges WHERE id = $1 AND deleted_at IS NULL`,
+      [id]
+    );
     return res.rows.length ? new PrivilegeInstance(res.rows[0]) : null;
   },
 
   async findOne(filter = {}) {
     const { whereText: rawWhere, values } = buildWhereClause(filter);
-    const sql = `SELECT * FROM privileges ${excludeDeleted('privileges', rawWhere)} LIMIT 1`;
+    const sql = `SELECT id, key, name, description, is_system, created_at, updated_at, deleted_at, deleted_by, deleted_by_name FROM privileges ${excludeDeleted('privileges', rawWhere)} LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? new PrivilegeInstance(res.rows[0]) : null;
   },

@@ -13,7 +13,7 @@ import morgan from 'morgan';
 import path from 'path';
 import fs from 'fs';
 
-import connectDB, { isDbConnected } from './config/db.js';
+import connectDB, { isDbConnected, closeDB } from './config/db.js';
 import { startKycAutoReviewScheduler } from './services/kycAutoReviewService.js';
 import { startDraftExpiryScheduler } from './services/draftExpiryService.js';
 
@@ -67,6 +67,12 @@ import { maintenanceGate } from './services/backup/maintenance.js';
 import { failInterruptedJobs } from './services/backup/backupRepository.js';
 import { warnIfMultiInstance } from './services/backup/instanceGuard.js';
 import { requestLogger, errorLogger } from './middleware/loggingMiddleware.js';
+import {
+  globalApiLimiter,
+  otpLimiter,
+  authLimiter,
+  ocrLimiter,
+} from './middleware/rateLimitMiddleware.js';
 
 // Connect Database & startup hooks (skipped when imported by tests under NODE_ENV=test)
 if (process.env.NODE_ENV !== 'test') {
@@ -246,6 +252,7 @@ app.get('/api/health', (req, res) => {
 // =====================================
 // API Routes
 // =====================================
+app.use('/api', globalApiLimiter);
 
 // SLT Banner Routes
 app.use('/api/slt-banners', sltBannerRoutes);
@@ -254,13 +261,13 @@ app.use('/api/slt-banners', sltBannerRoutes);
 app.use('/api/consents', consentRoutes);
 
 // OTP Routes
-app.use('/api/otp', otpRoutes);
+app.use('/api/otp', otpLimiter, otpRoutes);
 
 // Isolated SMS Gateway Routes
-app.use('/api/sms', smsRoutes);
+app.use('/api/sms', otpLimiter, smsRoutes);
 
 // Authentication Routes
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 
 // Application Routes
 app.use('/api/applications', applicationRoutes);
@@ -341,7 +348,7 @@ app.use(
 app.use('/api/appointments', appointmentRoutes);
 
 // NIC Verification Routes
-app.use('/api/nic', nicRoutes);
+app.use('/api/nic', ocrLimiter, nicRoutes);
 
 // Payment Routes
 app.use('/api/payment', paymentRoutes);
@@ -363,10 +370,12 @@ app.use('/api/files', fileRoutes);
 app.use('/api/drafts', draftRoutes);
 
 // OCR Routes (Gemini primary, local PaddleOCR fallback)
-app.use('/api/ocr', ocrRoutes);
+app.use('/api/ocr', ocrLimiter, ocrRoutes);
 
-// Email Template Previewer (Interactive Dev/Review Endpoint)
-app.use('/api/email-preview', emailPreviewRoutes);
+// Email Template Previewer (Interactive Dev/Review Endpoint — disabled in production by default)
+if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_EMAIL_PREVIEW === 'true') {
+  app.use('/api/email-preview', emailPreviewRoutes);
+}
 
 // =====================================
 // Error Handling
@@ -421,6 +430,37 @@ if (process.env.NODE_ENV !== 'test') {
 
     server.close(() => process.exit(1));
   });
+
+  // Graceful shutdown for PM2 / container restarts (drains HTTP requests & closes DB pool)
+  let shuttingDown = false;
+  const gracefulShutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`\nReceived ${signal}. Draining HTTP connections and closing DB pool...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error('Graceful shutdown timed out after 10s; forcing exit.');
+      process.exit(1);
+    }, 10000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+
+    const finish = async () => {
+      await closeDB();
+      console.log('Clean shutdown complete.');
+      process.exit(0);
+    };
+
+    if (server) {
+      server.close(() => {
+        finish().catch(() => process.exit(1));
+      });
+    } else {
+      finish().catch(() => process.exit(1));
+    }
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 export { app, server };

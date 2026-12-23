@@ -13,6 +13,7 @@ import {
   generateAndStoreCustomerApplication,
   getCustomerApplicationPdf,
 } from '../services/applicationDocumentService.js';
+import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 
 // @desc    Submit a new service application
@@ -457,6 +458,14 @@ export const getApplicationsByPhone = async (req, res, next) => {
     return next(new Error('Phone number is required'));
   }
 
+  if (!isPhoneAuthorized(req, phone)) {
+    return res.status(403).json({
+      success: false,
+      code: 'FORBIDDEN',
+      message: 'You can only view applications for your own phone number',
+    });
+  }
+
   const digitsOnly = String(phone).replace(/\D/g, '');
   const last9 = digitsOnly.slice(-9);
 
@@ -728,7 +737,14 @@ export const downloadCustomerApplicationPdf = async (req, res, next) => {
   }
 
   try {
-    const { buffer, fileName } = await getCustomerApplicationPdf(target);
+    const { buffer, fileName, ownerPhone } = await getCustomerApplicationPdf(target);
+    if (!req.isStaff && !isPhoneAuthorized(req, ownerPhone)) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to access this application document',
+      });
+    }
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${fileName}"`,

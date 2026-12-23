@@ -72,10 +72,16 @@ export const connectDB = async () => {
 };
 
 const RETRY_DELAY_MS = 15000;
+let retryTimer = null;
+let isShuttingDown = false;
+
 function scheduleRetry() {
-  setTimeout(async () => {
+  if (isShuttingDown) return;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(async () => {
+    retryTimer = null;
     try {
-      if (isConnected) return;
+      if (isConnected || isShuttingDown) return;
       const client = await pool.connect();
       client.release();
       isConnected = true;
@@ -85,7 +91,22 @@ function scheduleRetry() {
       scheduleRetry();
     }
   }, RETRY_DELAY_MS);
+  if (typeof retryTimer.unref === 'function') retryTimer.unref();
 }
+
+export const closeDB = async () => {
+  isShuttingDown = true;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  isConnected = false;
+  try {
+    await pool.end();
+  } catch (err) {
+    console.warn('Notice while closing PostgreSQL pool:', err.message);
+  }
+};
 
 export const isDbConnected = () => isConnected;
 

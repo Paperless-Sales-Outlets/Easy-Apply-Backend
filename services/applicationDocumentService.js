@@ -703,11 +703,13 @@ export async function getCustomerApplicationPdf(referenceNumberOrId) {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(referenceNumberOrId);
 
   const db = await getDb();
+  const cols =
+    'id, reference_number, phone, service_type, status, payment_status, payment_details, nic, form_data, documents, office_fields, sales_officer_employee_number, sales_tracking_token, sales_attribution, created_at';
   if (isUuid) {
-    const res = await db.query('SELECT * FROM applications WHERE id = $1 LIMIT 1', [referenceNumberOrId]);
+    const res = await db.query(`SELECT ${cols} FROM applications WHERE id = $1 LIMIT 1`, [referenceNumberOrId]);
     if (res.rows.length > 0) appRecord = db.toCamelCase(res.rows[0]);
   } else {
-    const res = await db.query('SELECT * FROM applications WHERE reference_number = $1 LIMIT 1', [referenceNumberOrId]);
+    const res = await db.query(`SELECT ${cols} FROM applications WHERE reference_number = $1 LIMIT 1`, [referenceNumberOrId]);
     if (res.rows.length > 0) appRecord = db.toCamelCase(res.rows[0]);
   }
 
@@ -723,6 +725,7 @@ export async function getCustomerApplicationPdf(referenceNumberOrId) {
     buffer,
     fileName: `Application_${ref}.pdf`,
     referenceNumber: ref,
+    ownerPhone: appRecord.phone || appRecord.formData?.mobileNumber || '',
   };
 }
 

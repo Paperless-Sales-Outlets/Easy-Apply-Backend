@@ -30,7 +30,10 @@ export class StaffRoleInstance {
 const StaffRole = {
   async findById(id) {
     if (!id) return null;
-    const res = await query(`SELECT * FROM staff_roles WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    const res = await query(
+      `SELECT id, name, description, permissions, is_system, created_at, updated_at, deleted_at, deleted_by, deleted_by_name FROM staff_roles WHERE id = $1 AND deleted_at IS NULL`,
+      [id]
+    );
     return res.rows.length ? new StaffRoleInstance(res.rows[0]) : null;
   },
 
