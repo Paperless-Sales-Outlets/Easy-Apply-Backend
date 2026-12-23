@@ -4,7 +4,7 @@ import { buildWhereClause } from '../db/modelHelper.js';
 const RefreshToken = {
   async findOne(filter = {}) {
     const { whereText, values } = buildWhereClause(filter);
-    const sql = `SELECT * FROM refresh_tokens ${whereText} LIMIT 1`;
+    const sql = `SELECT id, user_id, token, expires_at, created_at FROM refresh_tokens ${whereText} LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? toCamelCase(res.rows[0]) : null;
   },

@@ -24,7 +24,7 @@ export class OtpInstance {
 const Otp = {
   async findOne(filter = {}) {
     const { whereText, values } = buildWhereClause(filter);
-    const sql = `SELECT * FROM otps ${whereText} ORDER BY created_at DESC LIMIT 1`;
+    const sql = `SELECT id, identifier, type, code_hash, attempts, expires_at, created_at FROM otps ${whereText} ORDER BY created_at DESC LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? new OtpInstance(res.rows[0]) : null;
   },

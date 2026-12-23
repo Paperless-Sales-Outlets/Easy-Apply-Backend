@@ -65,9 +65,22 @@ export const errorHandler = (err, req, res, _next) => {
     error = new AppError(tooLarge ? 'File too large' : err.message, tooLarge ? 413 : 400);
   }
 
+  // PostgreSQL error codes
+  if (err.code === '22P02') {
+    error = new AppError('Invalid resource identifier format', 400);
+  } else if (err.code === '23505') {
+    error = new AppError('A record with these details already exists', 409);
+  } else if (err.code === '23503') {
+    error = new AppError('Referenced record does not exist', 400);
+  }
+
   // Default to err.status / error.statusCode or res.statusCode or 500 server error
   const statusCode = err.status || error.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
-  const message = error.message || 'Internal server error';
+  const rawMessage = error.message || 'Internal server error';
+  const message =
+    statusCode >= 500 && process.env.NODE_ENV === 'production' && !error.isOperational
+      ? 'Internal server error'
+      : rawMessage;
 
   // Don't leak stack trace in production
   const responseData = {

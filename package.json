@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "lint": "oxlint controllers db middleware models routes services sms-gateway utils server.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\"",
     "db:setup": "node scripts/init_postgres.js",
     "db:verify": "node scripts/verify_supabase.js",
@@ -29,6 +30,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.6",
     "express-validator": "^7.3.2",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
@@ -43,7 +45,8 @@
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "nodemon": "^3.1.0"
+    "nodemon": "^3.1.0",
+    "oxlint": "^1.99.0"
   },
   "engines": {
     "node": ">=20.0.0"

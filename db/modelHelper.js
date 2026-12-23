@@ -52,6 +52,27 @@ export function toSnakeCase(str) {
  *   - 'formData.product.name' => "(form_data->'product'->>'name')"
  *   - 'identityDocuments.nicFront' => "(identity_documents->>'nicFront')"
  */
+const SAFE_SQL_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const SAFE_JSON_KEY = /^[a-zA-Z0-9_-]+$/;
+
+const assertSafeSqlIdent = (ident, rawKey) => {
+  if (!SAFE_SQL_IDENT.test(ident)) {
+    const err = new Error(`Invalid query field identifier: ${rawKey}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return ident;
+};
+
+const assertSafeJsonKey = (part, rawKey) => {
+  if (!SAFE_JSON_KEY.test(part)) {
+    const err = new Error(`Invalid query field identifier: ${rawKey}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return part;
+};
+
 export function formatColumnOrPath(key) {
   if (key === '_id') return 'id';
   if (key === 'salesOfficer') return 'sales_officer_id';
@@ -59,20 +80,22 @@ export function formatColumnOrPath(key) {
   if (key.toLowerCase() === 'nic') return 'nic';
   if (key.toLowerCase() === 'otp') return 'otp';
   if (!key.includes('.')) {
-    if (/^[A-Z0-9_]+$/.test(key)) {
-      return key.toLowerCase();
-    }
-    return toSnakeCase(key);
+    const col = /^[A-Z0-9_]+$/.test(key) ? key.toLowerCase() : toSnakeCase(key);
+    return assertSafeSqlIdent(col, key);
   }
 
   const parts = key.split('.');
   const rawRoot = parts[0];
-  const rootCol = /^[A-Z0-9_]+$/.test(rawRoot) ? rawRoot.toLowerCase() : toSnakeCase(rawRoot);
-  if (parts.length === 2) {
-    return `(${rootCol}->>'${parts[1]}')`;
+  const rootCol = assertSafeSqlIdent(
+    /^[A-Z0-9_]+$/.test(rawRoot) ? rawRoot.toLowerCase() : toSnakeCase(rawRoot),
+    key
+  );
+  const jsonParts = parts.slice(1).map((p) => assertSafeJsonKey(p, key));
+  if (jsonParts.length === 1) {
+    return `(${rootCol}->>'${jsonParts[0]}')`;
   }
-  const intermediate = parts.slice(1, -1).map((p) => `'${p}'`).join('->');
-  const last = parts[parts.length - 1];
+  const intermediate = jsonParts.slice(0, -1).map((p) => `'${p}'`).join('->');
+  const last = jsonParts[jsonParts.length - 1];
   return `(${rootCol}->${intermediate}->>'${last}')`;
 }
 
