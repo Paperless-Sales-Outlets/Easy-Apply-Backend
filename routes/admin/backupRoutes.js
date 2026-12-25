@@ -10,7 +10,7 @@ import { rejectInvalidId, rejectInvalidDates } from '../../middleware/adminParam
 // endpoint cannot be added without the role check: anyone else gets 403. The only route above
 // the guard is GET /access, which just tells the frontend whether to show the page.
 
-// Backup endpoints never accept a token in the URL (protect() would otherwise allow ?token=).
+// Backup endpoints refuse a request that puts a token in the URL.
 const rejectQueryToken = (req, res, next) => {
   if (req.query && 'token' in req.query) {
     return res.status(400).json({ success: false, message: 'Tokens must be sent in the Authorization header.' });

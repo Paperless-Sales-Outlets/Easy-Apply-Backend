@@ -88,6 +88,12 @@ describe('Application PDF access', () => {
     assert.equal((await get(`/applications/${APP_ID}/pdf`, asPhone('0771234567'))).status, 404);
   });
 
+  test('a token in the address is not accepted', async () => {
+    const { Authorization } = bearer(users[0].id, 'Admin');
+    const token = Authorization.split(' ')[1];
+    assert.equal((await get(`/admin/applications/${APP_ID}/pdf?token=${token}`)).status, 401);
+  });
+
   test('the staff route needs sign-in and the forms or kyc privilege', async () => {
     const path = `/admin/applications/${APP_ID}/pdf`;
     assert.equal((await get(path)).status, 401);

@@ -19,14 +19,12 @@ export const findAccountById = async (id, role) => {
 export const protect = async (req, res, next) => {
   let token;
 
-  // Check authorization header or query token (for img / file streaming)
+  // The token is accepted only in the header: a URL ends up in logs and browser history.
   if (
     req.headers.authorization &&
     req.headers.authorization.startsWith('Bearer')
   ) {
     token = req.headers.authorization.split(' ')[1];
-  } else if (req.query && req.query.token) {
-    token = req.query.token;
   }
 
   if (token) {
