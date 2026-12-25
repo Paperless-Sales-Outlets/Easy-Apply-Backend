@@ -71,6 +71,17 @@ export const getTechnicians = async (req, res, next) => {
   }
 };
 
+// Only active staff with the My Jobs privilege may hold a job — the same people the
+// dropdown lists. Returns { tech }, or the status and message to refuse the request with.
+const checkTechnician = async (technicianId) => {
+  const tech = await User.findById(technicianId).select('name permissions isActive');
+  if (!tech || tech.isActive === false) return { status: 404, message: 'Technician not found' };
+  if (!(tech.permissions || []).includes('technician')) {
+    return { status: 400, message: `${tech.name} does not have the My Jobs privilege, so jobs can't be assigned to them.` };
+  }
+  return { tech };
+};
+
 // @desc    Assign a technician to an appointment
 // @route   PATCH /api/admin/appointments/:id/assign
 // @access  Private (Admin / Staff only)
@@ -93,15 +104,10 @@ export const assignTechnician = async (req, res, next) => {
     const updates = {};
     let technicianName = null;
     if (technicianId) {
-      // Only active staff with the My Jobs privilege — the same people the dropdown lists.
-      const tech = await User.findById(technicianId).select('name permissions isActive');
-      if (!tech || tech.isActive === false) {
-        res.status(404);
-        return next(new Error('Technician not found'));
-      }
-      if (!(tech.permissions || []).includes('technician')) {
-        res.status(400);
-        return next(new Error(`${tech.name} does not have the My Jobs privilege, so jobs can't be assigned to them.`));
+      const { tech, status, message } = await checkTechnician(technicianId);
+      if (!tech) {
+        res.status(status);
+        return next(new Error(message));
       }
       updates.technicianId = technicianId;
       technicianName = tech.name;
@@ -161,6 +167,14 @@ export const createAppointment = async (req, res, next) => {
     if (!scheduledAt) {
       res.status(400);
       return next(new Error('Scheduled date/time is required'));
+    }
+
+    if (technicianId) {
+      const { tech, status, message } = await checkTechnician(technicianId);
+      if (!tech) {
+        res.status(status);
+        return next(new Error(message));
+      }
     }
 
     const appointment = await Appointment.create({
