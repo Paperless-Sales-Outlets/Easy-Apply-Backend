@@ -33,6 +33,7 @@ describe('Technician check on appointments', () => {
         writes.push(text);
         rows = [appointment];
       } else if (/FROM appointments/i.test(text)) rows = [appointment];
+      else if (/FROM applications/i.test(text)) rows = [];
       else if (/FROM users/i.test(text)) rows = users.filter((u) => params.includes(u.id));
       else if (/NOW\(\)/i.test(text)) rows = [{ now: new Date(), db: 'fake' }];
       else if (/^\s*INSERT/i.test(text)) rows = [{ id: APPOINTMENT_ID }];
@@ -79,6 +80,19 @@ describe('Technician check on appointments', () => {
       assert.equal(writes.length, 0);
     });
   }
+
+  test('badly formed ids get a 400 and nothing is saved', async () => {
+    assert.equal(await create('abc'), 400);
+    assert.equal(await assign('abc'), 400);
+    assert.equal(await send('PATCH', '/appointments/abc/assign', {}), 400);
+    const booking = { scheduledAt: '2027-01-05T09:00:00.000Z' };
+    assert.equal(await send('POST', '/appointments', { ...booking, applicationId: 'abc' }), 400);
+    assert.equal(await send('POST', '/appointments', { ...booking, applicationId: APPOINTMENT_ID }), 404);
+    const token = jwt.sign({ id: admin.id, role: admin.role }, process.env.JWT_ACCESS_SECRET);
+    const list = await fetch(`${base}/appointments?technicianId=abc`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(list.status, 400);
+    assert.equal(writes.length, 0);
+  });
 
   test('creating without a technician still works', async () => {
     assert.equal(await create(undefined), 201);

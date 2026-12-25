@@ -1,11 +1,13 @@
-// Every admin record id is a UUID. Anything else can't match a record, so it is
-// answered as "not found" here instead of reaching the database and failing as a 500.
+// Every admin record id is a UUID. Anything else is a bad request, refused here
+// instead of reaching the database and failing as a 500.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** For router.param('id', ...): a malformed id gets a 404 "<label> not found". */
+export const isValidId = (value) => typeof value === 'string' && UUID.test(value);
+
+/** For router.param('id', ...): a malformed id gets a 400 "Invalid <label> id". */
 export const rejectInvalidId = (label = 'Record') => (req, res, next, value) => {
-  if (UUID.test(String(value))) return next();
-  return res.status(404).json({ success: false, message: `${label} not found` });
+  if (isValidId(value)) return next();
+  return res.status(400).json({ success: false, message: `Invalid ${label.toLowerCase()} id` });
 };
 
 /** The same check as route middleware, for routers whose privilege check is per route (so it runs first). */

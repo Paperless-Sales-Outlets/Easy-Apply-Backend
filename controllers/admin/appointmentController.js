@@ -1,6 +1,8 @@
 import Appointment from '../../models/Appointment.js';
 import { recordAudit } from '../../services/auditService.js';
 import User from '../../models/User.js';
+import Application from '../../models/Application.js';
+import { isValidId } from '../../middleware/adminParamsMiddleware.js';
 import { sriLankaDayRange } from '../../utils/sriLankaDate.js';
 
 // @desc    Get appointments — filterable by date range, technician, status
@@ -15,7 +17,13 @@ export const getAppointments = async (req, res, next) => {
     const scheduledRange = date ? sriLankaDayRange(date, date) : sriLankaDayRange(startDate, endDate);
     if (scheduledRange) filter.scheduledAt = scheduledRange;
 
-    if (technicianId) filter.technicianId = technicianId;
+    if (technicianId) {
+      if (!isValidId(technicianId)) {
+        res.status(400);
+        return next(new Error('Invalid technician id'));
+      }
+      filter.technicianId = technicianId;
+    }
     if (status) filter.status = status;
 
     const appointments = await Appointment.find(filter)
@@ -74,6 +82,7 @@ export const getTechnicians = async (req, res, next) => {
 // Only active staff with the My Jobs privilege may hold a job — the same people the
 // dropdown lists. Returns { tech }, or the status and message to refuse the request with.
 const checkTechnician = async (technicianId) => {
+  if (!isValidId(technicianId)) return { status: 400, message: 'Invalid technician id' };
   const tech = await User.findById(technicianId).select('name permissions isActive');
   if (!tech || tech.isActive === false) return { status: 404, message: 'Technician not found' };
   if (!(tech.permissions || []).includes('technician')) {
@@ -167,6 +176,17 @@ export const createAppointment = async (req, res, next) => {
     if (!scheduledAt) {
       res.status(400);
       return next(new Error('Scheduled date/time is required'));
+    }
+
+    if (applicationId) {
+      if (!isValidId(applicationId)) {
+        res.status(400);
+        return next(new Error('Invalid application id'));
+      }
+      if (!(await Application.findById(applicationId).select('referenceNumber'))) {
+        res.status(404);
+        return next(new Error('Application not found'));
+      }
     }
 
     if (technicianId) {

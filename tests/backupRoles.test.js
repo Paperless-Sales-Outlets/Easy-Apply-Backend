@@ -150,9 +150,9 @@ describe('Backup API is limited to BACKUP_ALLOWED_ROLES', () => {
     assert.equal(res.status, 400);
   });
 
-  test('a malformed backup id is a 404, not a server error', async () => {
+  test('a malformed backup id is a 400, not a server error', async () => {
     const res = await fetch(`${base}/not-a-uuid`, { headers: { 'x-test-role': 'Admin' } });
-    assert.equal(res.status, 404);
+    assert.equal(res.status, 400);
   });
 
   describe('GET /access (what the frontend asks before showing the menu item)', () => {
