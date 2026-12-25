@@ -4,6 +4,7 @@ import RefreshToken from '../../models/RefreshToken.js';
 import { recordAudit } from '../../services/auditService.js';
 import { deleterOf } from '../../db/modelHelper.js';
 import { findUnknownPrivilege } from './rolesController.js';
+import { isValidPassword, PASSWORD_MESSAGE } from '../../utils/password.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 import {
@@ -70,9 +71,9 @@ export const createAdminUser = async (req, res, next) => {
       return next(new Error('Invalid role selected'));
     }
 
-    if (String(password).length < 6) {
+    if (!isValidPassword(password)) {
       res.status(400);
-      return next(new Error('Password must be at least 6 characters'));
+      return next(new Error(PASSWORD_MESSAGE));
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
@@ -209,9 +210,9 @@ export const updateAdminUser = async (req, res, next) => {
       user.isActive = isActive;
     }
     if (password) {
-      if (String(password).length < 6) {
+      if (!isValidPassword(password)) {
         res.status(400);
-        return next(new Error('Password must be at least 6 characters'));
+        return next(new Error(PASSWORD_MESSAGE));
       }
       user.password = password;
       user._passwordModified = true;

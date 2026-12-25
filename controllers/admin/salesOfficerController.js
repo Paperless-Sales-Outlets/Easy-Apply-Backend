@@ -1,4 +1,5 @@
 import User from '../../models/User.js';
+import { isValidPassword, PASSWORD_MESSAGE } from '../../utils/password.js';
 import StaffRole from '../../models/StaffRole.js';
 import SalesOfficerQr from '../../models/SalesOfficerQr.js';
 import Application from '../../models/Application.js';
@@ -121,9 +122,9 @@ export const createSalesOfficer = async (req, res, next) => {
       res.status(400);
       return next(new Error('Enter a valid email address'));
     }
-    if (String(password).length < 6 || /\s/.test(String(password))) {
+    if (!isValidPassword(password)) {
       res.status(400);
-      return next(new Error('Password must be at least 6 characters and contain no spaces'));
+      return next(new Error(PASSWORD_MESSAGE));
     }
 
     const role = await StaffRole.findOne({ name: SALES_OFFICER_ROLE }).lean();
