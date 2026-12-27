@@ -58,7 +58,7 @@ router.get(
 );
 
 
-// Public endpoint for submitting applications
+// Protected endpoint for submitting applications
 // Supports:
 // - multipart/form-data
 // - document uploads
@@ -66,6 +66,7 @@ router.get(
 // - JSON formData payload
 router.post(
   '/',
+  protectCustomerOrStaff,
   handleFileUploads,
   parseMultipartFormData,
   validateApplicationSubmission,

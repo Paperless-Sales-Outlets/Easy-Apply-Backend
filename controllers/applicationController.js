@@ -18,7 +18,7 @@ import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 // @desc    Submit a new service application
 // @route   POST /api/applications
-// @access  Public
+// @access  Private (Customer JWT/Draft Token or Staff)
 const uploadBase64Doc = async (dataUrl, fieldName, phone) => {
   if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return dataUrl;
@@ -71,6 +71,11 @@ export const createApplication = async (req, res, next) => {
     if (!verifiedPhone) {
       res.status(400);
       return next(new Error('Verified phone number is required'));
+    }
+
+    if (!isPhoneAuthorized(req, verifiedPhone)) {
+      res.status(403);
+      return next(new Error('You are not authorized to submit an application for this phone number'));
     }
 
     const digitsOnly = String(verifiedPhone).replace(/\D/g, '');

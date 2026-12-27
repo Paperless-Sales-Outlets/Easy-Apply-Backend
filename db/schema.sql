@@ -368,11 +368,16 @@ CREATE TABLE IF NOT EXISTS appointments (
     dispatch_id VARCHAR(100) DEFAULT '',
     technician_id UUID REFERENCES users(id) ON DELETE SET NULL,
     status VARCHAR(50) DEFAULT 'scheduled',
+    payment_status VARCHAR(50) DEFAULT 'pending',
+    payment_details JSONB DEFAULT '{}'::jsonb,
     feedback JSONB DEFAULT '{}'::jsonb,
     notes TEXT DEFAULT '',
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'pending';
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS payment_details JSONB DEFAULT '{}'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_appointments_ref ON appointments(reference_number);
 CREATE INDEX IF NOT EXISTS idx_appointments_scheduled ON appointments(scheduled_at);
