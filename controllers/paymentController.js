@@ -3,6 +3,7 @@ import Appointment from '../models/Appointment.js';
 import Application from '../models/Application.js';
 import Connection from '../models/Connection.js';
 import { sendPaymentConfirmationEmail } from '../services/emailService.js';
+import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 import {
   generatePayHereHash,
@@ -14,7 +15,7 @@ import {
 // ─────────────────────────────────────────────
 // @desc    Create PayHere payment session & security hash
 // @route   POST /api/payment/create (or /api/payments/create)
-// @access  Public
+// @access  Private (Customer JWT/Draft Token or Staff)
 // ─────────────────────────────────────────────
 export const createPayHerePayment = async (req, res, next) => {
   try {
@@ -45,12 +46,20 @@ export const createPayHerePayment = async (req, res, next) => {
       merchantSecret
     );
 
-    // Create or update status in DB (Appointment / Application) if MongoDB is connected
+    // Create or update status in DB (Appointment / Application) if PostgreSQL is connected
     if (isDbConnected()) {
-      let appointment = await Appointment.findOne({ referenceNumber: finalOrderId });
+      const appointment = await Appointment.findOne({ referenceNumber: finalOrderId });
       if (!appointment) {
         const app = await Application.findOne({ referenceNumber: finalOrderId });
         if (app) {
+          if (!isPhoneAuthorized(req, app.phone)) {
+            res.status(403);
+            return next(new Error('You are not authorized to initiate payment for this application'));
+          }
+          if (app.paymentStatus === 'paid') {
+            res.status(400);
+            return next(new Error('Payment has already been completed for this application'));
+          }
           app.paymentStatus = 'pending';
           app.status = 'pending payment';
           app.paymentDetails = {
@@ -61,13 +70,25 @@ export const createPayHerePayment = async (req, res, next) => {
           await app.save();
         }
       } else {
-        // Appointment model does not have amount, paymentStatus, etc. fields natively but we might just ignore this or update what is valid.
-        // Actually, Appointment model only has status: ['scheduled', 'in-progress', 'completed', 'cancelled']
-        // It does not have paymentStatus, amount, etc.
-        // So we probably shouldn't do anything here, or just let it pass.
+        if (!isPhoneAuthorized(req, appointment.phone)) {
+          res.status(403);
+          return next(new Error('You are not authorized to initiate payment for this appointment'));
+        }
+        if (appointment.paymentStatus === 'paid') {
+          res.status(400);
+          return next(new Error('Payment has already been completed for this appointment'));
+        }
+        appointment.paymentStatus = 'pending';
+        appointment.paymentDetails = {
+          ...(appointment.paymentDetails || {}),
+          orderId: finalOrderId,
+          amount: parseFloat(formattedAmount),
+          currency: String(currency).toUpperCase(),
+        };
+        await appointment.save();
       }
     } else {
-      console.warn('⚠️ MongoDB is not connected. Generating PayHere hash without DB persistence.');
+      console.warn('⚠️ PostgreSQL is not connected. Generating PayHere hash without DB persistence.');
     }
 
     console.log(`\n💳 PayHere payment hash created: Order ${finalOrderId} | Amount: ${currency} ${formattedAmount}`);
@@ -146,24 +167,26 @@ export const handlePayHereNotify = async (req, res, next) => {
         // 1. Update Appointment
         const appointment = await Appointment.findOne({ referenceNumber: order_id });
         if (appointment) {
-          appointment.paymentStatus = 'paid';
-          appointment.status = 'confirmed';
-          appointment.payherePaymentId = paymentId;
-          appointment.paidAt = emailPaidAt;
-          await appointment.save();
-          console.log(`   Updated Appointment ${order_id}: paymentStatus=paid, status=confirmed`);
-
           // Collect email data from appointment
           if (appointment.email) emailTo = appointment.email;
           if (appointment.customerName) emailCustomerName = appointment.customerName;
-          emailAmount = appointment.amount ?? emailAmount;
-          emailCurrency = appointment.currency ?? emailCurrency;
+          emailAmount = appointment.paymentDetails?.amount ?? appointment.amount ?? emailAmount;
+          emailCurrency = appointment.paymentDetails?.currency ?? appointment.currency ?? emailCurrency;
           emailServiceType = appointment.serviceType;
-          appointment.status = 'scheduled'; // Valid enum for Appointment instead of 'confirmed'
-          // Optionally save notes about payment if needed, since other payment fields don't exist
-          appointment.notes = appointment.notes ? appointment.notes + ` | Paid via PayHere: ${paymentId}` : `Paid via PayHere: ${paymentId}`;
+
+          appointment.paymentStatus = 'paid';
+          appointment.status = 'scheduled';
+          appointment.paymentDetails = {
+            ...(appointment.paymentDetails || {}),
+            orderId: order_id,
+            payherePaymentId: paymentId,
+            paidAt: emailPaidAt,
+          };
+          appointment.notes = appointment.notes
+            ? `${appointment.notes} | Paid via PayHere: ${paymentId}`
+            : `Paid via PayHere: ${paymentId}`;
           await appointment.save();
-          console.log(`   Updated Appointment ${order_id}: status=scheduled`);
+          console.log(`   Updated Appointment ${order_id}: paymentStatus=paid, status=scheduled`);
         }
 
         // 2. Update Application
@@ -237,9 +260,10 @@ export const handlePayHereNotify = async (req, res, next) => {
       if (isDbConnected()) {
         const appointment = await Appointment.findOne({ referenceNumber: order_id });
         if (appointment) {
-          // Appointment does not have paymentStatus, you could update status to 'cancelled' or similar if needed.
-          // Since it's pending/failed, we just leave it or log it.
-          appointment.notes = appointment.notes ? appointment.notes + ` | Payment ${failureStatus}` : `Payment ${failureStatus}`;
+          appointment.paymentStatus = failureStatus;
+          appointment.notes = appointment.notes
+            ? `${appointment.notes} | Payment ${failureStatus}`
+            : `Payment ${failureStatus}`;
           await appointment.save();
         }
 
@@ -263,7 +287,7 @@ export const handlePayHereNotify = async (req, res, next) => {
 // ─────────────────────────────────────────────
 // @desc    Resolve a PayHere order_id to an application reference number
 // @route   GET /api/payment/order/:orderId
-// @access  Public
+// @access  Private (Customer JWT/Draft Token or Staff)
 // ─────────────────────────────────────────────
 export const getOrderByOrderId = async (req, res, next) => {
   const { orderId } = req.params;
@@ -284,9 +308,13 @@ export const getOrderByOrderId = async (req, res, next) => {
         { 'paymentDetails.orderId': orderId },
         { referenceNumber: orderId },
       ],
-    }).select('referenceNumber paymentStatus');
+    }).select('referenceNumber paymentStatus phone');
 
     if (application) {
+      if (!isPhoneAuthorized(req, application.phone)) {
+        res.status(403);
+        return next(new Error('You are not authorized to view this order'));
+      }
       return res.status(200).json({
         success: true,
         referenceNumber: application.referenceNumber,
@@ -295,12 +323,25 @@ export const getOrderByOrderId = async (req, res, next) => {
     }
 
     // 2. Fallback to Appointment
-    const appointment = await Appointment.findOne({ referenceNumber: orderId }).select('referenceNumber status');
+    const appointment = await Appointment.findOne({ referenceNumber: orderId }).select(
+      'referenceNumber paymentStatus phone applicationId'
+    );
     if (appointment) {
+      if (!isPhoneAuthorized(req, appointment.phone)) {
+        res.status(403);
+        return next(new Error('You are not authorized to view this order'));
+      }
+
+      let resolvedPaymentStatus = appointment.paymentStatus;
+      if (!resolvedPaymentStatus && appointment.applicationId) {
+        const linkedApp = await Application.findById(appointment.applicationId).select('paymentStatus');
+        resolvedPaymentStatus = linkedApp?.paymentStatus;
+      }
+
       return res.status(200).json({
         success: true,
         referenceNumber: appointment.referenceNumber,
-        paymentStatus: appointment.status === 'scheduled' ? 'paid' : 'pending', // Hacky fallback since no paymentStatus natively
+        paymentStatus: resolvedPaymentStatus || 'pending',
       });
     }
 
