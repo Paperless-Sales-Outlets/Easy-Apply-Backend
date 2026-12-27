@@ -12,6 +12,8 @@ import {
 export class AppointmentInstance {
   constructor(data = {}) {
     Object.assign(this, toCamelCase(data));
+    this.paymentStatus = this.paymentStatus || 'pending';
+    this.paymentDetails = this.paymentDetails || {};
     this.feedback = this.feedback || {};
   }
 
@@ -27,9 +29,10 @@ export class AppointmentInstance {
        SET application_id = $1, reference_number = $2, customer_name = $3,
            phone = $4, address = $5, service_type = $6, scheduled_at = $7,
            time_slot = $8, landmark_notes = $9, dispatch_id = $10,
-           technician_id = $11, status = $12, feedback = $13,
-           notes = $14, updated_at = NOW()
-       WHERE id = $15
+           technician_id = $11, status = $12, payment_status = $13,
+           payment_details = $14, feedback = $15, notes = $16,
+           updated_at = NOW()
+       WHERE id = $17
        RETURNING *`,
       [
         this.applicationId || null,
@@ -44,6 +47,8 @@ export class AppointmentInstance {
         this.dispatchId || '',
         this.technicianId || null,
         this.status || 'scheduled',
+        this.paymentStatus || 'pending',
+        JSON.stringify(this.paymentDetails || {}),
         JSON.stringify(this.feedback || {}),
         this.notes || '',
         this.id || this._id,
@@ -100,9 +105,10 @@ Appointment.create = async function (data) {
     `INSERT INTO appointments (
       application_id, reference_number, customer_name, phone, address,
       service_type, scheduled_at, time_slot, landmark_notes, dispatch_id,
-      technician_id, status, feedback, notes, created_at, updated_at
+      technician_id, status, payment_status, payment_details, feedback, notes,
+      created_at, updated_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW())
      RETURNING *`,
     [
       data.applicationId || null,
@@ -117,6 +123,8 @@ Appointment.create = async function (data) {
       data.dispatchId || '',
       data.technicianId || null,
       data.status || 'scheduled',
+      data.paymentStatus || 'pending',
+      JSON.stringify(data.paymentDetails || {}),
       JSON.stringify(data.feedback || {}),
       data.notes || '',
     ]
