@@ -1,4 +1,5 @@
 import Application from '../../models/admin/applicationModel.js';
+import { isSalesOfficer, ownApplications } from '../../middleware/officerScope.js';
 import User from '../../models/User.js';
 import { recordAudit } from '../../services/auditService.js';
 import {
@@ -95,6 +96,9 @@ export const getAdminApplications = async (req, res, next) => {
     if (req.query.salesOfficerEmployeeNumber) {
       filter.salesOfficerEmployeeNumber = String(req.query.salesOfficerEmployeeNumber).trim();
     }
+
+    // A Sales Officer's list holds only their own customers, whatever else is asked for.
+    if (isSalesOfficer(req.user)) filter.$and = [ownApplications(req.user)];
 
     // --- Pagination ---
     const pageNum  = Math.max(1, parseInt(page,  10));

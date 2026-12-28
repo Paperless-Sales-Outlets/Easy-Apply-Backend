@@ -3,6 +3,7 @@ import { query, toCamelCase } from '../../config/db.js';
 import { buildWhereClause } from '../../db/modelHelper.js';
 import { pickFrom } from '../../db/jsonSelect.js';
 import { sriLankaDay, sriLankaDayRange, startOfSriLankaDay } from '../../utils/sriLankaDate.js';
+import { isSalesOfficer, ownApplications } from '../../middleware/officerScope.js';
 
 // The 9 service form types tracked across the operations dashboard.
 const FORM_TYPES = [
@@ -72,6 +73,18 @@ const countByServiceType = async (filter) => {
     values
   );
   return rows;
+};
+
+// Total and completed applications for each service type, from countByServiceType rows.
+const serviceTypeFigures = (totals, completed) => {
+  const totalsMap = Object.fromEntries(totals.map((row) => [row._id, row.count]));
+  const completedMap = Object.fromEntries(completed.map((row) => [row._id, row.count]));
+  return FORM_TYPES.map((form) => ({
+    id: form.id,
+    label: form.label,
+    total: totalsMap[form.id] || 0,
+    completed: completedMap[form.id] || 0,
+  }));
 };
 
 // Only the form fields normalizeApplication reads, without the customer's images.
@@ -201,6 +214,17 @@ export const getDashboardStats = async (req, res, next) => {
     const hasRange = Boolean(rangeMatch);
     const range = hasRange ? { createdAt: rangeMatch } : {};
 
+    // A Sales Officer gets only the Forms page cards, counted over their own customers.
+    // Everything else here describes the whole operation.
+    if (isSalesOfficer(req.user)) {
+      const own = { ...range, ...ownApplications(req.user) };
+      const [totals, completed] = await Promise.all([
+        countByServiceType(own),
+        countByServiceType({ ...own, status: { $in: COMPLETED_STATUSES } }),
+      ]);
+      return res.status(200).json({ success: true, byServiceType: serviceTypeFigures(totals, completed) });
+    }
+
     // Run all aggregation and summary queries concurrently in a single round-trip
     const [
       statusRows,
@@ -246,15 +270,7 @@ export const getDashboardStats = async (req, res, next) => {
 
     const pendingKyc = statusCounts.pending;
 
-    const totalsByTypeMap = Object.fromEntries(totalsByType.map((row) => [row._id, row.count]));
-    const completedByTypeMap = Object.fromEntries(completedByType.map((row) => [row._id, row.count]));
-
-    const byServiceType = FORM_TYPES.map((form) => ({
-      id: form.id,
-      label: form.label,
-      total: totalsByTypeMap[form.id] || 0,
-      completed: completedByTypeMap[form.id] || 0,
-    }));
+    const byServiceType = serviceTypeFigures(totalsByType, completedByType);
 
     res.status(200).json({
       success: true,
