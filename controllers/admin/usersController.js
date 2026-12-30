@@ -4,6 +4,7 @@ import RefreshToken from '../../models/RefreshToken.js';
 import { recordAudit } from '../../services/auditService.js';
 import { deleterOf } from '../../db/modelHelper.js';
 import { findUnknownPrivilege } from './rolesController.js';
+import { passwordProblem } from '../../utils/passwordPolicy.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 import {
@@ -70,9 +71,10 @@ export const createAdminUser = async (req, res, next) => {
       return next(new Error('Invalid role selected'));
     }
 
-    if (String(password).length < 6) {
+    const weakPassword = passwordProblem(password, { email, employeeNumber });
+    if (weakPassword) {
       res.status(400);
-      return next(new Error('Password must be at least 6 characters'));
+      return next(new Error(weakPassword));
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
@@ -209,17 +211,18 @@ export const updateAdminUser = async (req, res, next) => {
       user.isActive = isActive;
     }
     if (password) {
-      if (String(password).length < 6) {
+      const weakPassword = passwordProblem(password, user);
+      if (weakPassword) {
         res.status(400);
-        return next(new Error('Password must be at least 6 characters'));
+        return next(new Error(weakPassword));
       }
       user.password = password;
       user._passwordModified = true;
     }
 
     await user.save();
-    // A new password ends every existing session for this account.
-    if (password) await RefreshToken.deleteMany({ userId: user._id });
+    // A new password or deactivation ends every existing session for this account.
+    if (password || isActive === false) await RefreshToken.deleteMany({ userId: user._id });
     await recordAudit({
       req,
       action: 'UPDATE',
@@ -257,6 +260,7 @@ export const deleteAdminUser = async (req, res, next) => {
     }
 
     await User.findByIdAndDelete(id, deleterOf(req.user));
+    await RefreshToken.deleteMany({ userId: user._id });
     await recordAudit({
       req,
       action: 'DELETE',
