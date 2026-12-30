@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
-import bcrypt from 'bcryptjs';
+import { seedDefaultAccounts } from '../utils/seedAccounts.js';
 import 'dotenv/config';
 
 const { Client } = pg;
@@ -24,7 +24,7 @@ async function runSetup() {
   try {
     parsedUrl = new URL(rawUrl);
   } catch (err) {
-    console.error('❌ Invalid DATABASE_URL in .env:', rawUrl);
+    console.error('❌ Invalid DATABASE_URL in .env');
     process.exit(1);
   }
 
@@ -111,47 +111,10 @@ async function runSetup() {
     console.error('   ❌ Error executing schema DDL:', err.message);
   }
 
-  // Step 4: Seed Default Roles, Admin User, and Sales Officer
+  // Step 4: Local demo staff accounts (never on hosted databases)
   console.log('\n4. Checking & Seeding Initial Staff Accounts...');
   try {
-    const salt = await bcrypt.genSalt(10);
-    const defaultHash = await bcrypt.hash('Password123!', salt);
-
-    // Seed Admin User
-    await appClient.query(
-      `INSERT INTO users (name, email, phone, role, permissions, is_active, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING`,
-      ['System Administrator', 'admin@slt.lk', '0770000000', 'admin', ['all'], true, defaultHash]
-    );
-
-    // Seed Sales Officer User (Employee Number: 095756)
-    const officerRes = await appClient.query(
-      `INSERT INTO users (name, email, phone, role, employee_number, permissions, is_active, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (email) WHERE deleted_at IS NULL DO UPDATE SET employee_number = $5
-       RETURNING id, employee_number`,
-      ['Kavinda Jayasuriya', 'so@slt.lk', '0771234567', 'sales officer', '095756', ['sales_officer'], true, defaultHash]
-    );
-
-    const officerId = officerRes.rows[0]?.id;
-    if (officerId) {
-      // Seed Sales Officer QR Record
-      await appClient.query(
-        `INSERT INTO sales_officer_qrs (officer_id, employee_number, tracking_token, qr_url, is_active)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (employee_number) WHERE deleted_at IS NULL DO NOTHING`,
-        [
-          officerId,
-          '095756',
-          'SO-TOKEN-095756',
-          'http://localhost:5173/?ref=SO-TOKEN-095756',
-          true,
-        ]
-      );
-    }
-    console.log('   ✔ Admin account created: admin@slt.lk (Password: Password123!)');
-    console.log('   ✔ Sales Officer created: so@slt.lk, Emp #095756 (Password: Password123!)');
+    await seedDefaultAccounts(appClient, { ...process.env, DATABASE_URL: rawUrl });
   } catch (err) {
     console.warn('   ⚠️ Notice during user seeding:', err.message);
   }

@@ -8,7 +8,8 @@ import { AppError } from '../middleware/errorHandler.js';
  */
 
 /**
- * Get or create cart for a user
+ * Get or create cart for a user. Only adding an item should create one; every
+ * other action uses findCart so it never leaves an empty cart behind.
  */
 export const getOrCreateCart = async (userId) => {
   let cart = await Cart.findOne({ userId });
@@ -24,6 +25,10 @@ export const getOrCreateCart = async (userId) => {
   return cart;
 };
 
+const findCart = (userId) => Cart.findOne({ userId });
+
+const emptyCart = (userId) => ({ userId, items: [], totalAmount: 0 });
+
 /**
  * Get cart details for a user
  */
@@ -32,7 +37,7 @@ export const getCart = async (userId) => {
 
   if (!cart) {
     // Return a virtual empty cart — don't throw for unauthenticated/new sessions
-    return { userId, items: [], totalAmount: 0 };
+    return emptyCart(userId);
   }
 
   return cart;
@@ -89,7 +94,8 @@ export const addItemToCart = async (userId, productId, quantity) => {
  */
 export const removeItemFromCart = async (userId, productId) => {
   // Get cart — must be a real document, see updateCartItemQuantity above.
-  const cart = await getOrCreateCart(userId);
+  const cart = await findCart(userId);
+  if (!cart) return emptyCart(userId);
   const target = String(productId);
 
   // Remove item (idempotent, checks productId, _id, or id without throwing 500)
@@ -103,7 +109,8 @@ export const removeItemFromCart = async (userId, productId) => {
  */
 export const clearCart = async (userId) => {
   // Must be a real document, see updateCartItemQuantity above.
-  const cart = await getOrCreateCart(userId);
+  const cart = await findCart(userId);
+  if (!cart) return emptyCart(userId);
 
   await cart.clearCart();
 
