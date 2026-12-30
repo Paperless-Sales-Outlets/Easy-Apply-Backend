@@ -11,6 +11,7 @@ import {
   hasVerifiedNic,
   recordServerNicVerification,
 } from '../utils/nicVerification.js';
+import { validateProfileAddress } from '../utils/profileAddress.js';
 import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 /**
@@ -626,6 +627,11 @@ export const updateCustomerProfile = async (req, res, next) => {
     });
   }
 
+  const errors = validateProfileAddress({ city, district, postalCode });
+  if (Object.keys(errors).length > 0) {
+    return res.status(400).json({ success: false, message: Object.values(errors).join(' '), errors });
+  }
+
   const digitsOnly = String(phoneStr).replace(/\D/g, '');
   const last9 = digitsOnly.slice(-9);
 
@@ -649,9 +655,9 @@ export const updateCustomerProfile = async (req, res, next) => {
     if (contactNumber) customer.contactNumber = contactNumber;
     if (addressLine1 !== undefined) customer.addressLine1 = addressLine1;
     if (addressLine2 !== undefined) customer.addressLine2 = addressLine2;
-    if (city !== undefined) customer.city = city;
-    if (district !== undefined) customer.district = district;
-    if (postalCode !== undefined) customer.postalCode = postalCode;
+    if (city !== undefined) customer.city = String(city ?? '').trim();
+    if (district !== undefined) customer.district = String(district ?? '').trim();
+    if (postalCode !== undefined) customer.postalCode = String(postalCode ?? '').trim();
     if (preferredContact) customer.preferredContact = preferredContact;
     if (title) customer.title = title;
     if (dob) customer.dob = dob;
