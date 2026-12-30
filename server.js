@@ -200,13 +200,13 @@ app.use(
 // Request Parsing
 app.use(
   express.json({
-    limit: '20mb',
+    limit: '50mb',
   })
 );
 
 app.use(
   express.urlencoded({
-    limit: '20mb',
+    limit: '50mb',
     extended: true,
   })
 );
