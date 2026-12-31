@@ -1,5 +1,4 @@
 import Product from '../models/Product.js';
-import { demoProducts, seedProducts } from '../seedProducts.js';
 import dotenv from 'dotenv';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -406,8 +405,6 @@ export const getAllProducts = async (options = {}) => {
     limit = 50,
     category,
     status = 'active',
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
     search,
     maxPrice,
   } = options;
@@ -416,121 +413,48 @@ export const getAllProducts = async (options = {}) => {
 
   // 1. Fetch live templates strictly from Product Hub API
   const liveHubProducts = await fetchLiveProductHubTemplates();
-  let candidateProducts = [];
 
-  if (liveHubProducts && liveHubProducts.length > 0) {
-    const validLive = liveHubProducts.filter(
-      (p) => !p.name?.toLowerCase().includes('test')
-    );
-    candidateProducts.push(...validLive);
+  // Product Hub is the only catalogue source: report an outage instead of serving local rows
+  if (!liveHubProducts) {
+    throw new AppError('Product catalogue is temporarily unavailable', 503);
   }
 
-  if (candidateProducts.length > 0) {
-    let filtered = candidateProducts;
+  // Products without a Hub price are kept, with a price of 0
+  let filtered = liveHubProducts.filter((p) => !p.name?.toLowerCase().includes('test'));
 
-    if (status && status !== 'all') {
-      filtered = filtered.filter((p) => p.status === status);
-    }
-    if (category && category !== 'All Products') {
-      const cleanCat = category.replace('-', ' ').toLowerCase();
-      filtered = filtered.filter((p) => p.category?.toLowerCase().includes(cleanCat));
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      filtered = filtered.filter(
-        (p) =>
-          p.name?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q) ||
-          p.category?.toLowerCase().includes(q) ||
-          p.speed?.toLowerCase().includes(q)
-      );
-    }
-    if (maxPrice) {
-      filtered = filtered.filter((p) => p.monthlyPrice <= Number(maxPrice));
-    }
-
-    const startIndex = (page - 1) * limit;
-    const paginated = filtered.slice(startIndex, startIndex + Number(limit));
-
-    return {
-      products: paginated,
-      source: liveHubProducts && liveHubProducts.length > 0 ? 'LIVE_PRODUCT_HUB' : 'LOCAL_DATABASE',
-      hubUrl,
-      pagination: {
-        page: parseInt(page, 10),
-        limit: parseInt(limit, 10),
-        total: filtered.length,
-      },
-    };
+  if (status && status !== 'all') {
+    filtered = filtered.filter((p) => p.status === status);
   }
-
-  // Product Hub unreachable or empty — serve the locally seeded catalogue instead of failing
-  const query = {};
-  if (status && status !== 'all') query.status = status;
   if (category && category !== 'All Products') {
-    query.category = { $regex: new RegExp(`^${category.replace('-', ' ')}`, 'i') };
+    const cleanCat = category.replace('-', ' ').toLowerCase();
+    filtered = filtered.filter((p) => p.category?.toLowerCase().includes(cleanCat));
   }
-  const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const pageSize = Math.max(1, parseInt(limit, 10) || 50);
-
-  let products = [];
-  let total = 0;
-
-  try {
-    const [dbProducts, dbTotal] = await Promise.all([
-      Product.find(query)
-        .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1 })
-        .skip((pageNum - 1) * pageSize)
-        .limit(pageSize)
-        .lean(),
-      Product.countDocuments(query),
-    ]);
-    products = dbProducts || [];
-    total = dbTotal || 0;
-  } catch (dbErr) {
-    console.warn('[Product Service] DB query error on products table:', dbErr.message);
-  }
-
-  // If local database table products is empty, serve demoProducts and trigger auto-seed
-  if (!products || products.length === 0) {
-    console.warn('[Product Service] No products found in database table products. Serving local demo products fallback.');
-    let filteredDemo = demoProducts;
-    if (status && status !== 'all') {
-      filteredDemo = filteredDemo.filter((p) => p.status === status);
-    }
-    if (category && category !== 'All Products') {
-      const cleanCat = category.replace('-', ' ').toLowerCase();
-      filteredDemo = filteredDemo.filter((p) => (p.category || '').toLowerCase().includes(cleanCat));
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      filteredDemo = filteredDemo.filter(
-        (p) =>
-          p.name?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q) ||
-          p.category?.toLowerCase().includes(q) ||
-          p.speed?.toLowerCase().includes(q)
-      );
-    }
-    if (maxPrice) {
-      filteredDemo = filteredDemo.filter((p) => (p.monthlyPrice || p.price || 0) <= Number(maxPrice));
-    }
-
-    const startIndex = (pageNum - 1) * pageSize;
-    products = filteredDemo.slice(startIndex, startIndex + pageSize);
-    total = filteredDemo.length;
-
-    // Auto-seed in the background to re-populate the products table
-    seedProducts().catch((seedErr) =>
-      console.warn('[Product Service] Background seed failed:', seedErr.message)
+  if (search) {
+    const q = search.toLowerCase();
+    filtered = filtered.filter(
+      (p) =>
+        p.name?.toLowerCase().includes(q) ||
+        p.description?.toLowerCase().includes(q) ||
+        p.category?.toLowerCase().includes(q) ||
+        p.speed?.toLowerCase().includes(q)
     );
   }
+  if (maxPrice) {
+    filtered = filtered.filter((p) => p.monthlyPrice <= Number(maxPrice));
+  }
+
+  const startIndex = (page - 1) * limit;
+  const paginated = filtered.slice(startIndex, startIndex + Number(limit));
 
   return {
-    products,
-    source: 'LOCAL_DATABASE',
+    products: paginated,
+    source: 'LIVE_PRODUCT_HUB',
     hubUrl,
-    pagination: { page: pageNum, limit: pageSize, total },
+    pagination: {
+      page: parseInt(page, 10),
+      limit: parseInt(limit, 10),
+      total: filtered.length,
+    },
   };
 };
 
@@ -546,12 +470,6 @@ export const getProductById = async (id) => {
     }
   } catch (err) {
     // continue
-  }
-  if (!product) {
-    const demo = demoProducts.find(
-      (p) => String(p.id) === String(id) || String(p.productId) === String(id) || String(p.productCode) === String(id)
-    );
-    if (demo) product = demo;
   }
   if (!product) {
     throw new AppError('Product not found', 404);
@@ -608,16 +526,6 @@ export const checkProductAvailability = async (productId) => {
     } catch (err) {
       // ignore
     }
-  }
-
-  // 4. Fallback: Search local demo products
-  if (!product && productId) {
-    product = demoProducts.find(
-      (p) =>
-        String(p.id) === String(productId) ||
-        String(p.productId) === String(productId) ||
-        String(p.productCode) === String(productId)
-    );
   }
 
   if (!product) {

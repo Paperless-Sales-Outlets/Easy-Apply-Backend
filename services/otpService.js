@@ -1,6 +1,6 @@
 import { isDbConnected } from '../config/db.js';
 import bcrypt from 'bcryptjs';
-import Otp from '../models/Otp.js';
+import Otp, { OTP_STATUS } from '../models/Otp.js';
 import OtpLockout from '../models/OtpLockout.js';
 import { sendOtpEmail } from './emailService.js';
 import { sendSms } from '../sms-gateway/smsClient.js';
@@ -314,9 +314,10 @@ export const requestOtp = async (target) => {
       // OTP has expired — no additional 60-second cooldown! Resend allowed immediately.
     }
 
-    // 3. Invalidate previous OTPs for this target
+    // 3. Close the previous OTP for this target. It is past its expiry (a live one
+    //    was rejected above), so it is kept in history as EXPIRED, without its code.
     if (isDbConnected()) {
-      await Otp.deleteMany(buildTargetQuery(cleanTarget));
+      await Otp.closeActive(cleanTarget, OTP_STATUS.EXPIRED);
     } else {
       inMemoryOtpStore.delete(cleanTarget);
     }
@@ -431,7 +432,7 @@ export const validateOtp = async (target, inputOtp) => {
 
   if (now >= expiresAtMs) {
     if (isDbConnected()) {
-      await Otp.deleteMany(buildTargetQuery(cleanTarget));
+      await Otp.close(record.id, OTP_STATUS.EXPIRED);
     } else {
       inMemoryOtpStore.delete(cleanTarget);
     }
@@ -468,9 +469,12 @@ export const validateOtp = async (target, inputOtp) => {
       const lockedUntil = new Date(now + LOCKOUT_DURATION_MS);
       await saveLockoutRecord(cleanTarget, newFailed, lockedUntil, record);
 
-      // Invalidate current OTP
+      // Close the current OTP as LOCKED (kept in history, code removed).
+      // Save the final attempt count first so the history row shows all 3 attempts.
       if (isDbConnected()) {
-        await Otp.deleteMany(buildTargetQuery(cleanTarget));
+        record.attempts = newFailed;
+        await record.save();
+        await Otp.close(record.id, OTP_STATUS.LOCKED);
       } else {
         inMemoryOtpStore.delete(cleanTarget);
       }
@@ -494,9 +498,17 @@ export const validateOtp = async (target, inputOtp) => {
     }
   }
 
-  // 6. Match Succeeded: Delete OTP immediately and clear lockout record
+  // 6. Match Succeeded: close the OTP as VERIFIED so it can never be used again,
+  //    and clear the lockout record. close() only changes an ACTIVE row, so if two
+  //    requests send the same correct code at once, only the first one succeeds.
   if (isDbConnected()) {
-    await Otp.deleteMany(buildTargetQuery(cleanTarget));
+    const closed = await Otp.close(record.id, OTP_STATUS.VERIFIED);
+    if (!closed) {
+      const error = new Error('This OTP has already been used. Please request a new OTP.');
+      error.status = 400;
+      error.code = 'OTP_EXPIRED';
+      throw error;
+    }
   } else {
     inMemoryOtpStore.delete(cleanTarget);
   }
@@ -507,6 +519,29 @@ export const validateOtp = async (target, inputOtp) => {
     message: isMail ? 'Email address verified successfully' : 'Phone number verified successfully',
   };
 };
+
+// ── Background clean-up ─────────────────────────────────────────────────────
+// OTP rows are kept as history. Without a user action, nothing would ever close
+// a code the user never came back for, so this job does it, removes finished
+// lockouts, and deletes history older than OTP_HISTORY_DAYS (default 365).
+const OTP_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+const OTP_HISTORY_DAYS = Number(process.env.OTP_HISTORY_DAYS) || 365;
+
+export const runOtpCleanup = async () => {
+  if (!isDbConnected()) return;
+  const expired = await Otp.expireStale();
+  await OtpLockout.deleteExpired();
+  const purged = await Otp.purgeHistory(OTP_HISTORY_DAYS);
+  if (expired || purged) {
+    console.log(`[OTP] cleanup: ${expired} marked expired, ${purged} old history row(s) deleted`);
+  }
+};
+
+export function startOtpCleanupScheduler() {
+  const tick = () => runOtpCleanup().catch((err) => console.warn('[OTP] cleanup skipped:', err.message));
+  setTimeout(tick, 5000).unref?.();
+  setInterval(tick, OTP_CLEANUP_INTERVAL_MS).unref?.();
+}
 
 // Email-named aliases of the generic OTP functions (OTP targets are phone or email).
 export const requestEmailOtp = (email) => requestOtp(email);

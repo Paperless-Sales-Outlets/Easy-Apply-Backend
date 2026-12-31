@@ -307,17 +307,42 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token ON refresh_tokens(token);
 
+-- OTPs are kept as history (see db/migrations/2026-12-21-otp-status-history.sql
+-- and 2026-12-22-otp-locked-at.sql).
+-- status: ACTIVE | VERIFIED | EXPIRED | LOCKED. code_hash is NULL once a row is no longer ACTIVE.
+-- Dates: verified_at for VERIFIED, locked_at for LOCKED; an EXPIRED code ended at expires_at.
 CREATE TABLE IF NOT EXISTS otps (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     identifier VARCHAR(100) NOT NULL,
     type VARCHAR(20) NOT NULL,
-    code_hash VARCHAR(255) NOT NULL,
+    code_hash VARCHAR(255),
     attempts INTEGER DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     expires_at TIMESTAMPTZ NOT NULL,
+    verified_at TIMESTAMPTZ,
+    locked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Databases created before the history columns existed: add them (no-op otherwise).
+ALTER TABLE otps ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE otps ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE otps ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ;
+ALTER TABLE otps ALTER COLUMN code_hash DROP NOT NULL;
+
+-- Databases that still have the old used_at column: keep LOCKED times, then drop it.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_name = 'otps' AND column_name = 'used_at') THEN
+    UPDATE otps SET locked_at = used_at WHERE status = 'LOCKED' AND locked_at IS NULL;
+    ALTER TABLE otps DROP COLUMN used_at;
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_otps_identifier_type ON otps(identifier, type);
+CREATE INDEX IF NOT EXISTS idx_otps_active ON otps(identifier, type) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_otps_created_at ON otps(created_at);
 
 CREATE TABLE IF NOT EXISTS otp_lockouts (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

@@ -16,6 +16,7 @@ import fs from 'fs';
 import connectDB, { isDbConnected, closeDB } from './config/db.js';
 import { startKycAutoReviewScheduler } from './services/kycAutoReviewService.js';
 import { startDraftExpiryScheduler } from './services/draftExpiryService.js';
+import { startOtpCleanupScheduler } from './services/otpService.js';
 import { startRefreshTokenCleanupScheduler } from './services/refreshTokenCleanupService.js';
 import { startEmptyCartCleanupScheduler } from './services/cartCleanupService.js';
 
@@ -102,6 +103,10 @@ if (process.env.NODE_ENV !== 'test') {
   // Removal of old empty carts every 6 hours (set CART_CLEANUP=off to disable)
   startEmptyCartCleanupScheduler();
 }
+
+// OTP history: every 10 minutes, mark abandoned codes EXPIRED, remove finished
+// lockouts, and delete history older than OTP_HISTORY_DAYS (default 365).
+startOtpCleanupScheduler();
 
 
 const app = express();
