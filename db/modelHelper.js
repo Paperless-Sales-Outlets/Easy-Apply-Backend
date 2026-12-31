@@ -1,5 +1,41 @@
 import { query, toCamelCase } from '../config/db.js';
 
+// Tables where "delete" only hides a row by setting deleted_at (soft delete).
+// Every query built by this helper skips hidden rows for these tables. Pass
+// { includeDeleted: true } to createQueryBuilder to see them (e.g. to restore).
+export const SOFT_DELETE_TABLES = new Set([
+  'users',
+  'staff_roles',
+  'privileges',
+  'sales_officer_qrs',
+  'new_connection_drafts',
+]);
+
+/** Adds "deleted_at IS NULL" to a WHERE clause for soft-delete tables. */
+export function excludeDeleted(tableName, whereText = '') {
+  if (!SOFT_DELETE_TABLES.has(tableName)) return whereText;
+  return whereText ? `${whereText} AND deleted_at IS NULL` : 'WHERE deleted_at IS NULL';
+}
+
+/** Turns a logged-in user (req.user) into { id, name } for the deleted_by columns. */
+export const deleterOf = (user) =>
+  user ? { id: user._id || user.id || null, name: user.name || user.email || null } : null;
+
+/**
+ * Soft delete: hides the row (sets deleted_at) instead of running DELETE, and
+ * records who did it ({ id, name }; null for customers or the system).
+ * Returns the number of rows hidden.
+ */
+export async function softDeleteById(tableName, id, deletedBy = null) {
+  if (!SOFT_DELETE_TABLES.has(tableName)) throw new Error(`${tableName} does not support soft delete`);
+  const res = await query(
+    `UPDATE ${tableName} SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3
+     WHERE id = $1 AND deleted_at IS NULL`,
+    [id, deletedBy?.id || null, deletedBy?.name || null]
+  );
+  return res.rowCount;
+}
+
 // Convert camelCase string to snake_case
 export function toSnakeCase(str) {
   // All-caps keys (NIC, OTP) are single words: 'NIC' must map to "nic", not "_n_i_c".
@@ -16,6 +52,27 @@ export function toSnakeCase(str) {
  *   - 'formData.product.name' => "(form_data->'product'->>'name')"
  *   - 'identityDocuments.nicFront' => "(identity_documents->>'nicFront')"
  */
+const SAFE_SQL_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const SAFE_JSON_KEY = /^[a-zA-Z0-9_-]+$/;
+
+const assertSafeSqlIdent = (ident, rawKey) => {
+  if (!SAFE_SQL_IDENT.test(ident)) {
+    const err = new Error(`Invalid query field identifier: ${rawKey}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return ident;
+};
+
+const assertSafeJsonKey = (part, rawKey) => {
+  if (!SAFE_JSON_KEY.test(part)) {
+    const err = new Error(`Invalid query field identifier: ${rawKey}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return part;
+};
+
 export function formatColumnOrPath(key) {
   if (key === '_id') return 'id';
   if (key === 'salesOfficer') return 'sales_officer_id';
@@ -23,20 +80,22 @@ export function formatColumnOrPath(key) {
   if (key.toLowerCase() === 'nic') return 'nic';
   if (key.toLowerCase() === 'otp') return 'otp';
   if (!key.includes('.')) {
-    if (/^[A-Z0-9_]+$/.test(key)) {
-      return key.toLowerCase();
-    }
-    return toSnakeCase(key);
+    const col = /^[A-Z0-9_]+$/.test(key) ? key.toLowerCase() : toSnakeCase(key);
+    return assertSafeSqlIdent(col, key);
   }
 
   const parts = key.split('.');
   const rawRoot = parts[0];
-  const rootCol = /^[A-Z0-9_]+$/.test(rawRoot) ? rawRoot.toLowerCase() : toSnakeCase(rawRoot);
-  if (parts.length === 2) {
-    return `(${rootCol}->>'${parts[1]}')`;
+  const rootCol = assertSafeSqlIdent(
+    /^[A-Z0-9_]+$/.test(rawRoot) ? rawRoot.toLowerCase() : toSnakeCase(rawRoot),
+    key
+  );
+  const jsonParts = parts.slice(1).map((p) => assertSafeJsonKey(p, key));
+  if (jsonParts.length === 1) {
+    return `(${rootCol}->>'${jsonParts[0]}')`;
   }
-  const intermediate = parts.slice(1, -1).map((p) => `'${p}'`).join('->');
-  const last = parts[parts.length - 1];
+  const intermediate = jsonParts.slice(0, -1).map((p) => `'${p}'`).join('->');
+  const last = jsonParts[jsonParts.length - 1];
   return `(${rootCol}->${intermediate}->>'${last}')`;
 }
 
@@ -195,7 +254,8 @@ export function buildWhereClause(filter = {}, startIndex = 1) {
  * Creates a thenable QueryBuilder that behaves like Mongoose's Query:
  * supports .sort(), .limit(), .skip(), .select(), .distinct(), .lean(), and await.
  */
-export function createQueryBuilder({ tableName, baseQuery, countQuery = false, filter = {}, ModelClass = null }) {
+export function createQueryBuilder({ tableName, baseQuery, countQuery = false, filter = {}, ModelClass = null, includeDeleted = false }) {
+  const liveWhere = (whereText) => (includeDeleted ? whereText : excludeDeleted(tableName, whereText));
   let sortClause = '';
   let limitClause = '';
   let offsetClause = '';
@@ -273,7 +333,8 @@ export function createQueryBuilder({ tableName, baseQuery, countQuery = false, f
 
     async distinct(field) {
       const col = field === '_id' ? 'id' : field.includes('.') ? formatColumnOrPath(field) : toSnakeCase(field);
-      const { whereText, values } = buildWhereClause(filter);
+      const { whereText: rawWhere, values } = buildWhereClause(filter);
+      const whereText = liveWhere(rawWhere);
       const sql = `SELECT DISTINCT ${col} as val FROM ${tableName} ${whereText ? `${whereText} AND` : 'WHERE'} ${col} IS NOT NULL`;
       const res = await query(sql, values);
       return res.rows.map((r) => r.val);
@@ -282,7 +343,8 @@ export function createQueryBuilder({ tableName, baseQuery, countQuery = false, f
     // Promise implementation
     async then(resolve, reject) {
       try {
-        const { whereText, values } = buildWhereClause(filter);
+        const { whereText: rawWhere, values } = buildWhereClause(filter);
+        const whereText = liveWhere(rawWhere);
 
         if (countQuery) {
           const sql = `SELECT COUNT(*)::int as count FROM ${tableName} ${whereText}`;
@@ -359,8 +421,8 @@ export function createFindByIdQueryBuilder({ tableName, id, ModelClass = null })
  * Generic findOneAndUpdate helper for PostgreSQL models mimicking Mongoose.
  */
 export async function genericFindOneAndUpdate(tableName, filter, update = {}, options = {}, ModelClass = null) {
-  const { whereText, values } = buildWhereClause(filter);
-  const findSql = `SELECT * FROM ${tableName} ${whereText} LIMIT 1`;
+  const { whereText: rawWhere, values } = buildWhereClause(filter);
+  const findSql = `SELECT * FROM ${tableName} ${excludeDeleted(tableName, rawWhere)} LIMIT 1`;
   const findRes = await query(findSql, values);
 
   if (findRes.rows.length === 0) {

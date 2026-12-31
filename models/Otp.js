@@ -47,7 +47,7 @@ const Otp = {
    */
   async findOne(filter = {}) {
     const { whereText, values } = buildWhereClause({ status: OTP_STATUS.ACTIVE, ...filter });
-    const sql = `SELECT * FROM otps ${whereText} ORDER BY created_at DESC LIMIT 1`;
+    const sql = `SELECT id, identifier, type, code_hash, attempts, status, expires_at, verified_at, locked_at, created_at FROM otps ${whereText} ORDER BY created_at DESC LIMIT 1`;
     const res = await query(sql, values);
     return res.rows.length ? new OtpInstance(res.rows[0]) : null;
   },

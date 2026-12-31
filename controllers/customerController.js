@@ -11,6 +11,7 @@ import {
   hasVerifiedNic,
   recordServerNicVerification,
 } from '../utils/nicVerification.js';
+import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 /**
  * Extract selected package name(s) from an Application's formData,
@@ -48,12 +49,20 @@ const extractPackageNames = (formData) => {
 // @route   GET /api/customers/lookup
 // @access  Public
 export const lookupCustomer = async (req, res, next) => {
-  const phoneStr = req.body.phoneNumber || req.body.phone || req.query.phone || req.query.phoneNumber;
+  const phoneStr = req.body.phoneNumber || req.body.phone || req.query.phone || req.query.phoneNumber || req.verifiedPhone;
 
   if (!phoneStr) {
     return res.status(400).json({
       success: false,
       message: 'Phone number is required for customer lookup',
+    });
+  }
+
+  if (!isPhoneAuthorized(req, phoneStr)) {
+    return res.status(403).json({
+      success: false,
+      code: 'FORBIDDEN',
+      message: 'You can only look up your own phone number',
     });
   }
 
@@ -275,11 +284,19 @@ export const syncCustomerOcr = async (req, res, next) => {
     signature,
   } = req.body;
 
-  const phoneStr = phone || req.user?.phone || req.customer?.phone;
+  const phoneStr = phone || req.verifiedPhone || req.user?.phone || req.customer?.phone;
   if (!phoneStr && !nic && !email) {
     return res.status(400).json({
       success: false,
       message: 'Phone number, NIC, or email is required to sync profile',
+    });
+  }
+
+  if (phoneStr && !isPhoneAuthorized(req, phoneStr)) {
+    return res.status(403).json({
+      success: false,
+      code: 'FORBIDDEN',
+      message: 'You can only sync KYC data for your own phone number',
     });
   }
 
@@ -446,12 +463,41 @@ const persistVerifiedNicForSession = async (req, cleanNic, customerFound) => {
 // @route   GET /api/customers/profile
 // @access  Public
 export const getCustomerProfile = async (req, res, next) => {
-  const phoneStr = req.query.phone || req.query.phoneNumber || req.user?.phone || req.customer?.phone;
+  const phoneStr = req.query.phone || req.query.phoneNumber || req.verifiedPhone || req.user?.phone || req.customer?.phone;
   const nicStr = req.query.nic;
   const emailStr = req.query.email || req.user?.email || req.customer?.email;
 
   if (!phoneStr && !nicStr && !emailStr) {
     return res.status(400).json({ success: false, message: 'Phone number, NIC, or email is required' });
+  }
+
+  if (!req.isStaff) {
+    if (req.query.phone || req.query.phoneNumber) {
+      if (!isPhoneAuthorized(req, req.query.phone || req.query.phoneNumber)) {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          message: 'You can only view your own profile',
+        });
+      }
+    } else if (!nicStr && req.query.email) {
+      const requestedEmail = String(req.query.email).trim().toLowerCase();
+      if (req.customer?.email) {
+        if (requestedEmail !== req.customer.email.trim().toLowerCase()) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN',
+            message: 'You can only view your own profile',
+          });
+        }
+      } else if (!req.verifiedPhone) {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          message: 'You can only view your own profile',
+        });
+      }
+    }
   }
 
   const digitsOnly = phoneStr ? String(phoneStr).replace(/\D/g, '') : '';
@@ -567,9 +613,17 @@ export const updateCustomerProfile = async (req, res, next) => {
     nationality,
   } = req.body;
 
-  const phoneStr = phone || req.user?.phone || req.customer?.phone;
+  const phoneStr = phone || req.verifiedPhone || req.user?.phone || req.customer?.phone;
   if (!phoneStr) {
     return res.status(400).json({ success: false, message: 'Phone number is required' });
+  }
+
+  if (!isPhoneAuthorized(req, phoneStr)) {
+    return res.status(403).json({
+      success: false,
+      code: 'FORBIDDEN',
+      message: 'You can only update your own profile',
+    });
   }
 
   const digitsOnly = String(phoneStr).replace(/\D/g, '');

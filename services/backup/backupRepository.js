@@ -70,34 +70,39 @@ export async function updateBackup(id, fields) {
 }
 
 export async function getBackup(id) {
-  const { rows } = await query('SELECT * FROM backups WHERE id = $1', [id]);
+  const { rows } = await query('SELECT * FROM backups WHERE id = $1 AND deleted_at IS NULL', [id]);
   return rows[0] || null;
 }
 
-export async function deleteBackupRow(id) {
-  await query('DELETE FROM backups WHERE id = $1', [id]);
+// Soft delete: the record is hidden (deleted_at) but kept for the audit trail.
+// The stored backup file itself is removed by the caller before this runs.
+export async function deleteBackupRow(id, actor = null) {
+  await query(
+    'UPDATE backups SET deleted_at = NOW(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL',
+    [id, actor?.id || null, actor?.name || null]
+  );
 }
 
 /** Backups that hold (or are about to hold) a stored file — these count against the maximum. */
 export async function countStoredBackups() {
-  const { rows } = await query(`SELECT COUNT(*)::int AS n FROM backups WHERE status IN ('success', 'in_progress')`);
+  const { rows } = await query(`SELECT COUNT(*)::int AS n FROM backups WHERE status IN ('success', 'in_progress') AND deleted_at IS NULL`);
   return rows[0].n;
 }
 
 export async function latestSuccessful() {
   const { rows } = await query(
-    `SELECT * FROM backups WHERE status = 'success' ORDER BY finished_at DESC NULLS LAST, started_at DESC LIMIT 1`
+    `SELECT * FROM backups WHERE status = 'success' AND deleted_at IS NULL ORDER BY finished_at DESC NULLS LAST, started_at DESC LIMIT 1`
   );
   return rows[0] || null;
 }
 
 export async function latestAny() {
-  const { rows } = await query('SELECT * FROM backups ORDER BY started_at DESC LIMIT 1');
+  const { rows } = await query('SELECT * FROM backups WHERE deleted_at IS NULL ORDER BY started_at DESC LIMIT 1');
   return rows[0] || null;
 }
 
 export async function successfulBackups() {
-  const { rows } = await query(`SELECT * FROM backups WHERE status = 'success'`);
+  const { rows } = await query(`SELECT * FROM backups WHERE status = 'success' AND deleted_at IS NULL`);
   return rows;
 }
 
@@ -106,7 +111,7 @@ export async function successfulBackups() {
  * search (note, file name or id).
  */
 export async function listBackups({ page = 1, limit = 15, from, to, status, type, search }) {
-  const where = [];
+  const where = ['deleted_at IS NULL'];
   const values = [];
   const add = (sql, value) => {
     values.push(value);

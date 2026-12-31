@@ -81,7 +81,7 @@ export async function listAudit({ page = 1, limit = 25, ...filters }) {
   const { clause, values } = buildWhere(filters);
   const total = (await query(`SELECT COUNT(*)::int AS n FROM audit_logs ${clause}`, values)).rows[0].n;
   const { rows } = await query(
-    `SELECT * FROM audit_logs ${clause} ORDER BY created_at DESC LIMIT ${Number(limit)} OFFSET ${(Number(page) - 1) * Number(limit)}`,
+    `SELECT id, action, actor_id, actor_role, ip_address, details, created_at FROM audit_logs ${clause} ORDER BY created_at DESC LIMIT ${Number(limit)} OFFSET ${(Number(page) - 1) * Number(limit)}`,
     values
   );
   return { rows: rows.map(presentAudit), total };
@@ -99,7 +99,7 @@ const csvCell = (value) => {
 export async function exportAuditCsv(filters, maxRows = 10000) {
   const { clause, values } = buildWhere(filters);
   const { rows } = await query(
-    `SELECT * FROM audit_logs ${clause} ORDER BY created_at DESC LIMIT ${Number(maxRows)}`,
+    `SELECT id, action, actor_id, actor_role, ip_address, details, created_at FROM audit_logs ${clause} ORDER BY created_at DESC LIMIT ${Number(maxRows)}`,
     values
   );
   const lines = [CSV_COLUMNS.map(csvCell).join(',')];

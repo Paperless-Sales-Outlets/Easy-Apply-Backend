@@ -67,7 +67,7 @@ async function run() {
   const adminLogin = await fetch('http://localhost:5050/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'admin@slt.lk', password: 'admin123' }),
+    body: JSON.stringify({ email: 'admin@slt.lk', password: process.env.SEED_DEFAULT_PASSWORD }),
   });
   const adminToken = (await adminLogin.json()).accessToken;
   const kycRes = await fetch('http://localhost:5050/api/admin/kyc', {

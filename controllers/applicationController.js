@@ -13,11 +13,12 @@ import {
   generateAndStoreCustomerApplication,
   getCustomerApplicationPdf,
 } from '../services/applicationDocumentService.js';
+import { isPhoneAuthorized } from '../middleware/customerAuthMiddleware.js';
 
 
 // @desc    Submit a new service application
 // @route   POST /api/applications
-// @access  Public
+// @access  Private (Customer JWT/Draft Token or Staff)
 const uploadBase64Doc = async (dataUrl, fieldName, phone) => {
   if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return dataUrl;
@@ -70,6 +71,11 @@ export const createApplication = async (req, res, next) => {
     if (!verifiedPhone) {
       res.status(400);
       return next(new Error('Verified phone number is required'));
+    }
+
+    if (!isPhoneAuthorized(req, verifiedPhone)) {
+      res.status(403);
+      return next(new Error('You are not authorized to submit an application for this phone number'));
     }
 
     const digitsOnly = String(verifiedPhone).replace(/\D/g, '');
@@ -457,6 +463,14 @@ export const getApplicationsByPhone = async (req, res, next) => {
     return next(new Error('Phone number is required'));
   }
 
+  if (!isPhoneAuthorized(req, phone)) {
+    return res.status(403).json({
+      success: false,
+      code: 'FORBIDDEN',
+      message: 'You can only view applications for your own phone number',
+    });
+  }
+
   const digitsOnly = String(phone).replace(/\D/g, '');
   const last9 = digitsOnly.slice(-9);
 
@@ -728,7 +742,14 @@ export const downloadCustomerApplicationPdf = async (req, res, next) => {
   }
 
   try {
-    const { buffer, fileName } = await getCustomerApplicationPdf(target);
+    const { buffer, fileName, ownerPhone } = await getCustomerApplicationPdf(target);
+    if (!req.isStaff && !isPhoneAuthorized(req, ownerPhone)) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to access this application document',
+      });
+    }
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${fileName}"`,

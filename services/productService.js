@@ -67,7 +67,81 @@ export const getProductHubToken = async (forceRefresh = false) => {
 };
 
 /**
- * Fetches and normalizes live templates from Product Info Hub API
+ * Extracts the best available image URL from a Product Hub node.
+ */
+export const extractHubImageUrl = (node) => {
+  if (!node || typeof node !== 'object') return '';
+  const fv = node.fieldValues || {};
+  const dataObj = node.data || {};
+  const fvImageEntry = Object.values(fv).find(
+    (v) => v && typeof v === 'object' && v.url && (v.kind === 'Image' || String(v.mimeType || '').startsWith('image/'))
+  );
+  const rawImg =
+    node.image ||
+    node.attachment?.url ||
+    dataObj.image ||
+    dataObj.attachment?.url ||
+    node.bannerUrl ||
+    node.imageUrl ||
+    node.productImages?.[0]?.url ||
+    (typeof node.productImages?.[0] === 'string' ? node.productImages[0] : '') ||
+    fv['Image']?.url ||
+    fv['Image 2']?.url ||
+    fvImageEntry?.url ||
+    '';
+
+  if (!rawImg || typeof rawImg !== 'string') return '';
+  const trimmed = rawImg.trim();
+  if (!trimmed) return '';
+  return trimmed.startsWith('/') ? `https://dpdlab1.slt.lk:703${trimmed}` : trimmed;
+};
+
+/**
+ * Builds a lookup map of category/product name -> image URL across all Product Hub items
+ * so child products without an image inherit the nearest ancestor's image.
+ */
+export const buildHubImageLookup = (items = []) => {
+  const map = new Map();
+  const visit = (nodes) => {
+    if (!Array.isArray(nodes)) return;
+    for (const item of nodes) {
+      const t = item?.template || item;
+      const name = String(t?.productName || t?.name || t?.data?.productName || '').trim().toLowerCase();
+      const img = extractHubImageUrl(t);
+      if (name && img && !map.has(name)) {
+        map.set(name, img);
+      }
+      if (Array.isArray(item?.children) && item.children.length > 0) {
+        visit(item.children);
+      }
+    }
+  };
+  visit(items);
+  return map;
+};
+
+/**
+ * Resolves an item's image or falls back to the nearest parent/ancestor image in categoryPath.
+ */
+export const resolveHubImageWithParent = (node, imageLookup, parentImage = '') => {
+  const own = extractHubImageUrl(node);
+  if (own) return own;
+
+  const categoryPath = Array.isArray(node?.categoryPath) ? node.categoryPath : [];
+  const selfName = String(node?.productName || node?.name || node?.data?.productName || '').trim().toLowerCase();
+
+  for (let i = categoryPath.length - 1; i >= 0; i--) {
+    const ancestorName = String(categoryPath[i] || '').trim().toLowerCase();
+    if (!ancestorName || ancestorName === selfName) continue;
+    const ancestorImg = imageLookup?.get(ancestorName);
+    if (ancestorImg) return ancestorImg;
+  }
+
+  return parentImage || '';
+};
+
+/**
+ * Fetches and normalizes live templates from Product Info Hub API (all pages at once).
  */
 export const fetchLiveProductHubTemplates = async () => {
   dotenv.config({ override: true });
@@ -79,12 +153,26 @@ export const fetchLiveProductHubTemplates = async () => {
   const startTime = Date.now();
   console.log(`\x1b[36m[Product Hub API]\x1b[0m Connecting to: \x1b[33m${hubUrl}\x1b[0m ...`);
 
+  const buildPageUrl = (pageNum, pageLimit = 100) => {
+    try {
+      const urlObj = new URL(hubUrl);
+      urlObj.searchParams.set('page', String(pageNum));
+      urlObj.searchParams.set('limit', String(pageLimit));
+      return urlObj.toString();
+    } catch {
+      const sep = hubUrl.includes('?') ? '&' : '?';
+      return `${hubUrl}${sep}page=${pageNum}&limit=${pageLimit}`;
+    }
+  };
+
   try {
     const headers = { Accept: 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
-    let res = await fetch(hubUrl, {
+
+    const firstUrl = buildPageUrl(1, 100);
+    let res = await fetch(firstUrl, {
       headers,
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
 
     // If unauthorized / token expired, refresh token and retry once
@@ -92,12 +180,10 @@ export const fetchLiveProductHubTemplates = async () => {
       console.warn(`\x1b[33m[Product Hub API] Received 401 Unauthorized. Refreshing token & retrying...\x1b[0m`);
       token = await getProductHubToken(true);
       if (token) {
-        res = await fetch(hubUrl, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Accept': 'application/json',
-          },
-          signal: AbortSignal.timeout(6000),
+        headers.Authorization = `Bearer ${token}`;
+        res = await fetch(firstUrl, {
+          headers,
+          signal: AbortSignal.timeout(8000),
         });
       }
     }
@@ -110,27 +196,53 @@ export const fetchLiveProductHubTemplates = async () => {
     }
 
     const json = await res.json();
-    const rawItems = json.items || json.data || (Array.isArray(json) ? json : []);
+    const firstItems = json.items || json.data || (Array.isArray(json) ? json : []);
+    const totalPages = Math.max(1, Number(json.pagination?.totalPages) || 1);
+
+    let rawItems = Array.isArray(firstItems) ? [...firstItems] : [];
+
+    // Fetch remaining pages in parallel if the Hub API paginates below our requested limit
+    if (totalPages > 1) {
+      const pagePromises = [];
+      for (let p = 2; p <= totalPages; p++) {
+        pagePromises.push(
+          fetch(buildPageUrl(p, json.pagination?.limit || 100), {
+            headers,
+            signal: AbortSignal.timeout(8000),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((pageJson) => pageJson?.items || pageJson?.data || [])
+            .catch(() => [])
+        );
+      }
+      const extraPages = await Promise.all(pagePromises);
+      extraPages.forEach((items) => {
+        if (Array.isArray(items)) rawItems.push(...items);
+      });
+    }
 
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
       console.warn(`\x1b[33m[Product Hub API] Connected (${elapsed}ms) but 0 templates found.\x1b[0m`);
       return null;
     }
 
+    const imageLookup = buildHubImageLookup(rawItems);
+
     // Helper: Normalize single product node
-    const normalizeProductNode = (t, parentCategory, parentInstallationFee = null) => {
+    const normalizeProductNode = (t, parentCategory, parentInstallationFee = null, parentImage = '') => {
       const fv = t.fieldValues || {};
       const dataObj = t.data || {};
       const attr = t.attributes || {};
 
       const name = t.productName || t.name || dataObj.productName || 'SLT Package';
-      const rawPrice = t.monthlyPrice || t.price || dataObj.monthlyPrice || dataObj.price || fv['Monthly Rental'] || fv['Package Monthly Rental'] || attr['Monthly Rental'] || attr.price;
-      let price = Number(rawPrice) || 0;
+      const rawPrice = t.monthlyPrice ?? t.price ?? dataObj.monthlyPrice ?? dataObj.price ?? fv['Monthly Rental'] ?? fv['Package Monthly Rental'] ?? attr['Monthly Rental'] ?? attr.price;
+      const price = rawPrice !== null && rawPrice !== undefined && rawPrice !== '' ? (Number(rawPrice) || 0) : 0;
 
-      // Category detection with parent hierarchy awareness
-      const contextStr = `${parentCategory || ''} ${t.category || ''} ${dataObj.category || ''} ${name}`.toLowerCase();
+      // Category detection with parent hierarchy and categoryPath awareness
+      const pathStr = Array.isArray(t.categoryPath) ? t.categoryPath.join(' ') : '';
+      const contextStr = `${parentCategory || ''} ${pathStr} ${t.category || ''} ${dataObj.category || ''} ${name}`.toLowerCase();
       let category = 'Broadband';
-      if (contextStr.includes('peo') || contextStr.includes('tv')) {
+      if (contextStr.includes('peo') || /\btv\b/.test(contextStr)) {
         category = 'PEO TV';
       } else if (contextStr.includes('voice') || contextStr.includes('megaline') || contextStr.includes('phone')) {
         category = 'Voice';
@@ -140,18 +252,6 @@ export const fetchLiveProductHubTemplates = async () => {
         category = 'Fibre Broadband';
       } else if (parentCategory) {
         category = parentCategory;
-      }
-
-      // Fallback tariff pricing for PEO TV if price was 0 or unassigned
-      if (price === 0 && category === 'PEO TV') {
-        const lowerName = name.toLowerCase();
-        if (lowerName.includes('silver plus')) price = 1375;
-        else if (lowerName.includes('silver')) price = 1125;
-        else if (lowerName.includes('family')) price = 1625;
-        else if (lowerName.includes('entertainment')) price = 1875;
-        else if (lowerName.includes('gold')) price = 2100;
-        else if (lowerName.includes('titanium')) price = 3890;
-        else if (lowerName.includes('starter') || lowerName.includes('basic')) price = 1490;
       }
 
       // Resolve installation fee: check child node first, then inherit from parent, fallback to 0 (free)
@@ -174,8 +274,6 @@ export const fetchLiveProductHubTemplates = async () => {
         installationFee = Number(rawInstFee) || 0;
       } else if (parentInstallationFee !== undefined && parentInstallationFee !== null && String(parentInstallationFee).trim() !== '') {
         installationFee = Number(parentInstallationFee) || 0;
-      } else {
-        installationFee = 0; // If no installation fee from API, keep as free installation
       }
 
       // Speed detection
@@ -183,46 +281,28 @@ export const fetchLiveProductHubTemplates = async () => {
       const speedMatch = speedStr ? speedStr : name.match(/(\d+)\s*(?:mbps|gbps)/i)?.[0];
       const speed = speedMatch ? (speedMatch.includes('Mbps') || speedMatch.includes('Gbps') ? speedMatch : `${speedMatch} Mbps`) : (category === 'PEO TV' ? 'HD TV' : category === 'Voice' ? 'Voice' : null);
 
-      // Resolve Product Info Hub image (direct image, productImages, or Image-typed fieldValues)
-      const fvImageEntry = Object.values(fv).find(
-        (v) => v && typeof v === 'object' && v.url && (v.kind === 'Image' || String(v.mimeType || '').startsWith('image/'))
-      );
-      const rawImg =
-        t.image ||
-        dataObj.image ||
-        t.bannerUrl ||
-        t.imageUrl ||
-        t.productImages?.[0]?.url ||
-        (typeof t.productImages?.[0] === 'string' ? t.productImages[0] : '') ||
-        fv['Image']?.url ||
-        fv['Image 2']?.url ||
-        fvImageEntry?.url ||
-        '';
-      const img = rawImg && rawImg.startsWith('/') ? `https://dpdlab1.slt.lk:703${rawImg}` : rawImg;
+      // Resolve Product Info Hub image (own image/attachment first, then nearest ancestor)
+      const img = resolveHubImageWithParent(t, imageLookup, parentImage);
 
-      // Description & Features
-      const description = t.description || dataObj.description || `${name} by SLTMobitel. High-speed connectivity & digital entertainment.`;
+      // Description & Features strictly from API (leave blank if not provided)
+      const description = t.description || dataObj.description || '';
 
       const features = [];
       if (t.features && typeof t.features === 'object' && !Array.isArray(t.features)) {
         if (t.features['No of Channels']) {
           features.push(`${t.features['No of Channels']}+ Live TV Channels`);
         }
+      } else if (Array.isArray(t.features)) {
+        t.features.forEach((f) => {
+          if (f) features.push(String(f));
+        });
       }
       if (speed && speed !== 'Voice' && speed !== 'HD TV') features.push(`Download Speed: ${speed}`);
       if (dataObj['Upload Speed']) features.push(`Upload Speed: ${dataObj['Upload Speed']}`);
       if (dataObj['Data Allowance']) features.push(`Data Allowance: ${dataObj['Data Allowance']}`);
       if (dataObj['Router Model']) features.push(`Router: ${dataObj['Router Model']}`);
-      if (category === 'PEO TV') {
-        features.push('Live HD Channels', '7-Day Catch-up TV', 'Rewind & Pause Live TV');
-      } else if (category === 'Voice') {
-        features.push('Unlimited Local SLT Calls', 'Crystal Clear Voice Quality', 'Free Caller ID');
-      }
       if (t.description && t.description.trim()) {
         features.push(t.description.trim());
-      }
-      if (features.length === 0) {
-        features.push('High Reliability SLT Network', 'Unlimited Entertainment & Connectivity', '24/7 SLTMobitel Support');
       }
 
       const id = t._id || t.id || t.templateID || `slt-${Math.random().toString(36).substring(2, 9)}`;
@@ -236,6 +316,7 @@ export const fetchLiveProductHubTemplates = async () => {
         productName: name,
         description,
         category,
+        categoryPath: Array.isArray(t.categoryPath) ? t.categoryPath : [],
         speed,
         monthlyPrice: price,
         price,
@@ -251,7 +332,7 @@ export const fetchLiveProductHubTemplates = async () => {
     };
 
     // Helper: Recursively flatten arbitrary tree hierarchy
-    const flattenHierarchy = (nodes, parentCategory = null, parentInstallationFee = null) => {
+    const flattenHierarchy = (nodes, parentCategory = null, parentInstallationFee = null, parentImage = '') => {
       if (!Array.isArray(nodes) || nodes.length === 0) return [];
       const results = [];
 
@@ -260,7 +341,7 @@ export const fetchLiveProductHubTemplates = async () => {
         const nodeName = t.productName || t.name || t.data?.productName || 'SLT Package';
         const currentCategory = parentCategory || nodeName;
         const hasChildren = Array.isArray(item.children) && item.children.length > 0;
-        const rawPrice = t.monthlyPrice || t.price || t.data?.monthlyPrice || t.data?.price || t.fieldValues?.['Monthly Rental'];
+        const rawPrice = t.monthlyPrice ?? t.price ?? t.data?.monthlyPrice ?? t.data?.price ?? t.fieldValues?.['Monthly Rental'];
         const hasValidPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== '' && Number(rawPrice) > 0;
 
         // Check if this node specifies an installation fee that children could inherit
@@ -284,18 +365,20 @@ export const fetchLiveProductHubTemplates = async () => {
             ? Number(rawNodeFee)
             : parentInstallationFee;
 
+        const effectiveImage = resolveHubImageWithParent(t, imageLookup, parentImage);
+
         if (hasChildren) {
-          // Recurse into children passing current node category and installation fee
-          const childProducts = flattenHierarchy(item.children, currentCategory, effectiveParentFee);
+          // Recurse into children passing current node category, installation fee, and image
+          const childProducts = flattenHierarchy(item.children, currentCategory, effectiveParentFee, effectiveImage);
           results.push(...childProducts);
 
           // If the parent node itself is also a purchasable standalone product, include it
           if (hasValidPrice) {
-            results.push(normalizeProductNode(t, currentCategory, parentInstallationFee));
+            results.push(normalizeProductNode(t, currentCategory, parentInstallationFee, parentImage));
           }
         } else {
           // Leaf product node
-          results.push(normalizeProductNode(t, currentCategory, parentInstallationFee));
+          results.push(normalizeProductNode(t, currentCategory, parentInstallationFee, parentImage));
         }
       }
 
@@ -304,7 +387,7 @@ export const fetchLiveProductHubTemplates = async () => {
 
     const flattenedProducts = flattenHierarchy(rawItems);
 
-    console.log(`\x1b[32m[Product Hub API] Connected Successfully!\x1b[0m Parsed \x1b[1m${flattenedProducts.length} live products\x1b[0m from hierarchy in \x1b[33m${elapsed}ms\x1b[0m (from ${rawItems.length} root categories)`);
+    console.log(`\x1b[32m[Product Hub API] Connected Successfully!\x1b[0m Parsed \x1b[1m${flattenedProducts.length} live products\x1b[0m across ${totalPages} page(s) in \x1b[33m${elapsed}ms\x1b[0m`);
 
     return flattenedProducts;
   } catch (err) {
@@ -336,9 +419,8 @@ export const getAllProducts = async (options = {}) => {
     throw new AppError('Product catalogue is temporarily unavailable', 503);
   }
 
-  let filtered = liveHubProducts.filter(
-    (p) => !p.name?.toLowerCase().includes('test') && p.monthlyPrice > 0
-  );
+  // Products without a Hub price are kept, with a price of 0
+  let filtered = liveHubProducts.filter((p) => !p.name?.toLowerCase().includes('test'));
 
   if (status && status !== 'all') {
     filtered = filtered.filter((p) => p.status === status);

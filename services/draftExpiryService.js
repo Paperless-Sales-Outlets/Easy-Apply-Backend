@@ -59,20 +59,20 @@ export async function prepareDraftStorage() {
     await query(
       `UPDATE new_connection_drafts
        SET status = $1
-       WHERE status IS NULL`,
+       WHERE status IS NULL AND deleted_at IS NULL`,
       [DRAFT_STATUS.ACTIVE]
     );
 
     const revived = await query(
       `UPDATE new_connection_drafts d
        SET status = $1, expired_at = NULL, updated_at = NOW()
-       WHERE d.status = $2
+       WHERE d.status = $2 AND d.deleted_at IS NULL
          AND d.id = (SELECT x.id FROM new_connection_drafts x
-                     WHERE x.phone = d.phone AND x.status = $2
+                     WHERE x.phone = d.phone AND x.status = $2 AND x.deleted_at IS NULL
                      ORDER BY x.updated_at DESC NULLS LAST
                      LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM new_connection_drafts a
-                         WHERE a.phone = d.phone AND a.status = $1)`,
+                         WHERE a.phone = d.phone AND a.status = $1 AND a.deleted_at IS NULL)`,
       [DRAFT_STATUS.ACTIVE, DRAFT_STATUS.EXPIRED]
     );
     if (revived.rowCount > 0) {

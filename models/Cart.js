@@ -86,6 +86,15 @@ export class CartInstance {
     return await withTransaction(async (client) => {
       // 1. Upsert cart row
       let cartId = this.id || this._id;
+      if (cartId) {
+        const updated = await client.query(
+          `UPDATE carts SET total_amount = $1, updated_at = NOW() WHERE id = $2`,
+          [this.totalAmount, cartId]
+        );
+        // The row was removed since this cart was read (an old empty cart being
+        // cleaned up): fall through and create it again.
+        if (updated.rowCount === 0) cartId = null;
+      }
       if (!cartId) {
         const cartRes = await client.query(
           `INSERT INTO carts (user_id, total_amount, created_at, updated_at)
@@ -98,11 +107,6 @@ export class CartInstance {
         cartId = cartRes.rows[0].id;
         this.id = cartId;
         this._id = cartId;
-      } else {
-        await client.query(
-          `UPDATE carts SET total_amount = $1, updated_at = NOW() WHERE id = $2`,
-          [this.totalAmount, cartId]
-        );
       }
 
       // 2. Replace cart_items
@@ -128,7 +132,43 @@ export class CartInstance {
   }
 }
 
+/** CART_CLEANUP=off stops the scheduled removal of empty carts. */
+export const isCartCleanupDisabled = () => String(process.env.CART_CLEANUP || '').toLowerCase() === 'off';
+
+/** How long an empty cart is left alone before it may be removed. Default 7 days. */
+export const emptyCartRetentionDays = () => {
+  const days = Number(process.env.CART_EMPTY_RETENTION_DAYS);
+  return Number.isFinite(days) && days >= 1 ? Math.floor(days) : 7;
+};
+
+const DELETE_BATCH = 500;
+const MAX_BATCHES = 20;
+
 const Cart = {
+  /**
+   * Removes carts that hold no items, total zero and have not changed for
+   * `days` days. The conditions are repeated on the delete itself, so a cart
+   * that gets an item (which refreshes updated_at) while this runs is skipped.
+   * Returns how many were removed.
+   */
+  async deleteEmptyOlderThan(days) {
+    const idle = `COALESCE(updated_at, created_at) < NOW() - make_interval(days => $1)
+                  AND COALESCE(total_amount, 0) = 0
+                  AND NOT EXISTS (SELECT 1 FROM cart_items ci WHERE ci.cart_id = carts.id)`;
+    let removed = 0;
+    for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+      const res = await query(
+        `DELETE FROM carts
+         WHERE id IN (SELECT id FROM carts WHERE ${idle} ORDER BY COALESCE(updated_at, created_at) LIMIT $2)
+           AND ${idle}`,
+        [days, DELETE_BATCH]
+      );
+      removed += res.rowCount;
+      if (res.rowCount < DELETE_BATCH) break;
+    }
+    return removed;
+  },
+
   findOne(filter = {}) {
     const userId = filter.userId || filter.user_id;
     const builder = {

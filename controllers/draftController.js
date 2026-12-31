@@ -2,7 +2,6 @@ import { isDbConnected } from '../config/db.js';
 import NewConnectionDraft, {
   DRAFT_STATUS,
   DRAFT_PHOTO_FIELDS as PHOTO_FIELDS,
-  draftPhotoRefs,
 } from '../models/NewConnectionDraft.js';
 import { uploadBuffer, getSignedFileUrl, deleteFile } from '../services/storageService.js';
 import { deleteDraftPhotoFiles } from '../services/draftExpiryService.js';
@@ -225,9 +224,10 @@ export const deleteDraft = async (req, res, next) => {
   try {
     const draft = await NewConnectionDraft.findOne({ phone: req.draftPhone, status: DRAFT_STATUS.ACTIVE });
     if (draft) {
-      await NewConnectionDraft.findByIdAndDelete(draft.id || draft._id);
-      // Files a just-submitted application reuses are kept (see deleteDraftPhotoFiles).
-      await deleteDraftPhotoFiles(draftPhotoRefs(draft.photos));
+      // Soft delete: the draft is hidden, not removed. Its photo files stay in
+      // storage too, because the hidden draft still points at them.
+      // The customer is not a staff account, so only a name is recorded.
+      await NewConnectionDraft.findByIdAndDelete(draft.id || draft._id, { id: null, name: `Customer ${req.draftPhone}` });
     }
 
     res.status(200).json({ success: true, message: 'Draft deleted' });

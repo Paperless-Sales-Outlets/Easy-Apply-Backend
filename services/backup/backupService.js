@@ -744,7 +744,7 @@ export async function deleteBackup({ id, actor }) {
         throw new BackupError('The file could not be removed from storage, so the backup was kept.', 500, 'STORAGE_DELETE_FAILED');
       }
     }
-    await repo.deleteBackupRow(id);
+    await repo.deleteBackupRow(id, actor);
     await recordBackupAudit({
       backup: row,
       action: 'deleted',
