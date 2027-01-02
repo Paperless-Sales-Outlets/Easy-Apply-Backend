@@ -120,7 +120,6 @@ export function emailShell({ subject, bodyHtml }) {
   <title>${subject}</title>
   <style type="text/css">
     body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
-    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
     img { -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }
     body { margin: 0; padding: 0; width: 100% !important; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
     @media only screen and (max-width: 600px) {
@@ -129,6 +128,11 @@ export function emailShell({ subject, bodyHtml }) {
       .otp-code-text { font-size: 28px !important; letter-spacing: 6px !important; padding-left: 6px !important; }
     }
   </style>
+  <!--[if mso]>
+  <style type="text/css">
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+  </style>
+  <![endif]-->
 </head>
 <body style="margin: 0; padding: 24px 0; background-color: #f1f5f9; -webkit-font-smoothing: antialiased;">
   <!-- Centered Container Table -->
